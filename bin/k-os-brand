@@ -66,7 +66,11 @@ apply_user() {
   # 3. K-OS Dracula Omarchy theme
   if [[ -d "$SRC_DIR/theme/k-os-dracula" ]]; then
     install -d -m 0755 "$HOME/.config/omarchy/themes/k-os-dracula/backgrounds"
-    install -m 0644 "$SRC_DIR/theme/k-os-dracula/colors.toml" "$HOME/.config/omarchy/themes/k-os-dracula/colors.toml"
+    for f in colors.toml shell.toml hyprland.lua; do
+      if [[ -f "$SRC_DIR/theme/k-os-dracula/$f" ]]; then
+        install -m 0644 "$SRC_DIR/theme/k-os-dracula/$f" "$HOME/.config/omarchy/themes/k-os-dracula/$f"
+      fi
+    done
     for bg in "$SRC_DIR/theme/k-os-dracula/backgrounds"/*; do
       [[ -f $bg ]] || continue
       install -m 0644 "$bg" "$HOME/.config/omarchy/themes/k-os-dracula/backgrounds/$(basename "$bg")"
