@@ -45,3 +45,7 @@ make_solid({ tag = "firefox-based-browser" })
 make_solid(o.chromium_browsers)
 make_solid("^(chrome-.*|chromium-.*|brave-.*|org\\.ladybird\\.Ladybird|mpv|vlc|imv|omaview|com\\.obsproject\\.Studio|gimp.*|krita|blender|steam)$")
 make_solid({ tag = "game" })
+
+-- Open Files (folio) and Omawrite floating and centered by default.
+o.window("^folio$", { float = true, center = true, size = { 1100, 700 } })
+o.window("^omawrite$", { float = true, center = true, size = { 1000, 760 } })
