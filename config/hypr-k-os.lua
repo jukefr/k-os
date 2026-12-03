@@ -1,4 +1,5 @@
--- K-OS Hyprland PATH override.
+-- K-OS Hyprland overrides.
+--
 -- Omarchy's default/hypr/envs.lua prepends $OMARCHY_PATH/bin to PATH via
 -- hl.env(), which otherwise overrides ~/.config/uwsm/env.d/99-k-os before
 -- hyprland.start launches omarchy-launch-shell. Re-prepend K-OS's wrapper bin
@@ -22,3 +23,6 @@ if home and home ~= "" then
   end
   hl.env("PATH", table.concat(kept, ":"))
 end
+
+-- Prevent Chromium (including DevTools MCP) from stealing focus / switching workspaces.
+o.window("chromium", { focus_on_activate = false })
