@@ -12,7 +12,7 @@ Outputs:
   assets/icon.svg                - Dracula Purple-frame / Green-K emblem (512x512)
   assets/k-os.png                - 300x300 system distributor icon (RGBA)
   assets/k-os-icon.svg.tpl       - Themeable Arcade-style icon template
-  assets/k-os-ascii-emblem.gif   - Transparent square animated ASCII K-OS emblem
+  assets/k-os-about.gif          - Transparent square animated fastfetch/About emblem
   assets/theme-ultrawide.png     - Desktop theme preview screenshot for README
   splash/Logo.qml                - Quickshell Dracula boot/login/startup logo
   branding/screensaver.txt       - Terminal block-art K-OS wordmark
@@ -422,8 +422,8 @@ def write_png_assets() -> None:
     )
     tmp_icon_180.unlink(missing_ok=True)
 
-    # Transparent 2x Retina square animated pure-ASCII K-OS emblem GIF
-    write_logo_gif(assets_dir / "k-os-ascii-emblem.gif")
+    # Transparent square animated fastfetch/About emblem GIF (exact branding/about.txt)
+    write_logo_gif(assets_dir / "k-os-about.gif")
 
     # Desktop theme preview banner (if theme wallpaper exists)
     bg_src = ROOT / "theme/k-os-dracula/backgrounds/1-aurora-peak.jpg"
@@ -431,79 +431,58 @@ def write_png_assets() -> None:
         write_theme_preview(bg_src, assets_dir / "theme-ultrawide.png")
 
 
-# Exact 42-column x 20-row pure ASCII K-OS emblem:
-# - True 45-deg 2-col/row chamfers on top-left & bottom-right
-# - Symmetric 4-col side walls (cols 1..6 and 36..41)
-# - Balanced K (cols 10..30, rows 5..14) with generous clearance from every
-#   wall and both diagonal chamfers
-ASCII_EMBLEM = [
-    "        +==============================+  ",
-    "      //################################\\ ",
-    "    //######+======================+#####|",
-    "  //######//                        |####|",
-    " |######//                          |####|",
-    " |####//   //###|       //####//    |####|",
-    " |####|   //####|      //####//     |####|",
-    " |####|   |#####|     //####//      |####|",
-    " |####|   |#####|    //####//       |####|",
-    " |####|   |#####|   //####<<        |####|",
-    " |####|   |#####|   \\\\####<<        |####|",
-    " |####|   |#####|    \\\\####\\\\       |####|",
-    " |####|   |#####|     \\\\####\\\\      |####|",
-    " |####|   |#####|      \\\\####\\\\     |####|",
-    " |####|   |#####|       \\\\####\\\\    |####|",
-    " |####|                           //#####|",
-    " |####|                         //######//",
-    " |#####+======================+######//   ",
-    "  \\################################//     ",
-    "   +==============================+       ",
-]
-
-
 def write_logo_gif(out_gif: Path) -> None:
-    """Render a transparent 520x520 (2x Retina) square animated pure-ASCII K-OS
-    emblem GIF with the Omarchy About-style 45-degree diagonal sheen sweep."""
+    """Render a transparent 520x520 square animated GIF directly from
+    branding/about.txt (the exact fastfetch/About logo) with Omarchy's exact
+    cell-by-cell 45-degree diagonal white sheen sweep."""
+    about_path = ROOT / "branding/about.txt"
+    if not about_path.exists():
+        return
+    lines = about_path.read_text(encoding="utf-8").splitlines()
+    rows = len(lines)
+    cols = max(len(line) for line in lines)
+
     size = 520
-    rows = len(ASCII_EMBLEM)
-    cols = max(len(line) for line in ASCII_EMBLEM)
-    cell_w = 11.4
-    cell_h = 23.4
-    ox = (size - cols * cell_w) / 2.0
-    oy = (size - rows * cell_h) / 2.0
+    cell_w = 9
+    cell_h = 18
+    ox = (size - cols * cell_w) // 2
+    oy = (size - rows * cell_h) // 2
 
     def is_k_cell(r: int, c: int) -> bool:
-        return 5 <= r <= 14 and 9 <= c <= 32
+        return 6 <= r <= 19 and 10 <= c <= 43
+
+    # Pre-collect drawable cell rects: (x, y, w, h, diag_idx, is_k)
+    cells: list[tuple[int, int, int, int, int, bool]] = []
+    for r, line in enumerate(lines):
+        for c, ch in enumerate(line):
+            if ch == " ":
+                continue
+            x = ox + c * cell_w
+            y = oy + r * cell_h
+            diag = c + r * 2  # Exact Omarchy SHEEN_SLANT=2 (45 deg on 1:2 cells)
+            k = is_k_cell(r, c)
+            if ch == "█":
+                cells.append((x, y, cell_w, cell_h, diag, k))
+            elif ch == "▀":
+                cells.append((x, y, cell_w, cell_h // 2, diag, k))
+            elif ch == "▄":
+                cells.append((x, y + cell_h // 2, cell_w, cell_h // 2, diag, k))
 
     tmp_dir = ROOT / "assets/.gif-frames"
     tmp_dir.mkdir(parents=True, exist_ok=True)
     frame_paths: list[Path] = []
     svg_paths: list[Path] = []
 
-    def render_ascii_frame(path_png: Path, sheen_center: float | None) -> None:
-        # Transparent background (no <rect>): crisp 2x Retina glyphs with binary
-        # alpha so browser downscaling anti-aliases cleanly on dark or light themes.
+    def render_frame(path_png: Path, center: int | None) -> None:
         elems = [
-            f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 {size} {size}">',
-            '<style>.t { font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace; font-weight: 700; }</style>',
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 {size} {size}" shape-rendering="crispEdges">',
         ]
-        for r, line in enumerate(ASCII_EMBLEM):
-            y = oy + (r + 0.80) * cell_h
-            for c, ch in enumerate(line):
-                if ch == " ":
-                    continue
-                x = ox + c * cell_w
-                k = is_k_cell(r, c)
+        for x, y, w, h, diag, k in cells:
+            if center is not None and abs(diag - center) <= 2:
+                color = "#ffffff"
+            else:
                 color = "#50fa7b" if k else "#bd93f9"
-                if sheen_center is not None:
-                    dist = abs((c + r * 2) - sheen_center)
-                    if dist <= 2.3:
-                        color = "#ffffff"
-                    elif dist <= 4.3:
-                        color = "#a4ffbe" if k else "#e2ccff"
-                esc = ch.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-                elems.append(
-                    f'<text x="{x:.1f}" y="{y:.1f}" class="t" font-size="19.5" fill="{color}">{esc}</text>'
-                )
+            elems.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{color}"/>')
         elems.append("</svg>")
         svg_p = path_png.with_suffix(".svg")
         svg_p.write_text("\n".join(elems), encoding="utf-8")
@@ -514,34 +493,29 @@ def write_logo_gif(out_gif: Path) -> None:
         )
 
     try:
-        # Frame 0: resting frame (1.8s pause)
+        # Frame 0: resting still frame (2.0s pause, matches Omarchy About cadence)
         p0 = tmp_dir / "frame_000.png"
-        render_ascii_frame(p0, None)
+        render_frame(p0, None)
         frame_paths.append(p0)
 
-        sweep_steps = 36
-        for i in range(sweep_steps):
-            center = -2.0 + 88.0 * i / (sweep_steps - 1)
-            fp = tmp_dir / f"frame_{i + 1:03d}.png"
-            render_ascii_frame(fp, center)
+        # Diagonal sweep: exact Omarchy SHEEN_HALF=2, stepping 2 cols per frame at 25ms
+        max_diag = cols + rows * 2 + 2
+        idx = 1
+        for center in range(-2, max_diag + 1, 2):
+            fp = tmp_dir / f"frame_{idx:03d}.png"
+            render_frame(fp, center)
             frame_paths.append(fp)
+            idx += 1
 
-        # Clean binary alpha at 42% so every opaque pixel keeps its pure un-matted
-        # Dracula RGB color with zero dark halo on dark or light backgrounds.
         cmd = [
             "magick",
             "-loop", "0",
             "-dispose", "None",
-            "-delay", "180", str(frame_paths[0]),
+            "-delay", "200", str(frame_paths[0]),
             "-delay", "3",
         ]
         cmd.extend(str(p) for p in frame_paths[1:])
-        cmd.extend([
-            "-channel", "A", "-threshold", "42%", "+channel",
-            "+dither", "-colors", "16",
-            "-layers", "Optimize",
-            str(out_gif),
-        ])
+        cmd.extend(["+dither", "-colors", "8", "-layers", "Optimize", str(out_gif)])
         subprocess.run(cmd, check=True)
     finally:
         for p in frame_paths + svg_paths:
@@ -998,8 +972,8 @@ def main() -> None:
 
     write_svgs(wm_k, wm_os, em_frame, em_k)
     write_logo_qml(wm_k, wm_os)
-    write_png_assets()
     write_terminal_branding(wm_k + wm_os, em_frame, em_k)
+    write_png_assets()
     build_patched_icon_font(em_frame + em_k)
 
     print("Generated clean solid Dracula Purple & Green K-OS assets.")
