@@ -1,20 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <title>K-OS</title>
-  <defs>
-    <clipPath id="e0"><rect x="0" y="32.0" width="512" height="117.895"/></clipPath>
-    <clipPath id="e1"><rect x="0" y="149.895" width="512" height="47.158"/></clipPath>
-    <clipPath id="e2"><rect x="0" y="197.053" width="512" height="94.315"/></clipPath>
-    <clipPath id="e3"><rect x="0" y="291.368" width="512" height="70.737"/></clipPath>
-    <clipPath id="e4"><rect x="0" y="362.105" width="512" height="117.895"/></clipPath>
-  </defs>
-  <path d="M104 32L458 32L480 54L480 408L408 480L54 480L32 458L32 104Z M125.09 68L68 125.09L68 436.91L75.09 444L386.91 444L444 386.91L444 75.09L436.91 68Z" fill="#e0ccfc" fill-rule="evenodd" clip-path="url(#e0)"/>
-  <path d="M162 132L190 132L190 380L136 380L136 158Z M316 132L382 132L272 256L382 380L316 380L208 276L208 236Z" fill="#bcfdcd" fill-rule="evenodd" clip-path="url(#e0)"/>
-  <path d="M104 32L458 32L480 54L480 408L408 480L54 480L32 458L32 104Z M125.09 68L68 125.09L68 436.91L75.09 444L386.91 444L444 386.91L444 75.09L436.91 68Z" fill="#c5a0fa" fill-rule="evenodd" clip-path="url(#e1)"/>
-  <path d="M162 132L190 132L190 380L136 380L136 158Z M316 132L382 132L272 256L382 380L316 380L208 276L208 236Z" fill="#84fca3" fill-rule="evenodd" clip-path="url(#e1)"/>
-  <path d="M104 32L458 32L480 54L480 408L408 480L54 480L32 458L32 104Z M125.09 68L68 125.09L68 436.91L75.09 444L386.91 444L444 386.91L444 75.09L436.91 68Z" fill="#ac78f7" fill-rule="evenodd" clip-path="url(#e2)"/>
-  <path d="M162 132L190 132L190 380L136 380L136 158Z M316 132L382 132L272 256L382 380L316 380L208 276L208 236Z" fill="#50fa7b" fill-rule="evenodd" clip-path="url(#e2)"/>
-  <path d="M104 32L458 32L480 54L480 408L408 480L54 480L32 458L32 104Z M125.09 68L68 125.09L68 436.91L75.09 444L386.91 444L444 386.91L444 75.09L436.91 68Z" fill="#6d33c0" fill-rule="evenodd" clip-path="url(#e3)"/>
-  <path d="M162 132L190 132L190 380L136 380L136 158Z M316 132L382 132L272 256L382 380L316 380L208 276L208 236Z" fill="#2ab04c" fill-rule="evenodd" clip-path="url(#e3)"/>
-  <path d="M104 32L458 32L480 54L480 408L408 480L54 480L32 458L32 104Z M125.09 68L68 125.09L68 436.91L75.09 444L386.91 444L444 386.91L444 75.09L436.91 68Z" fill="#402765" fill-rule="evenodd" clip-path="url(#e4)"/>
-  <path d="M162 132L190 132L190 380L136 380L136 158Z M316 132L382 132L272 256L382 380L316 380L208 276L208 236Z" fill="#215c30" fill-rule="evenodd" clip-path="url(#e4)"/>
+  <path d="M104 32L458 32L480 54L480 408L408 480L54 480L32 458L32 104Z M125.09 68L68 125.09L68 436.91L75.09 444L386.91 444L444 386.91L444 75.09L436.91 68Z" fill="#bd93f9" fill-rule="evenodd"/>
+  <path d="M162 132L190 132L190 380L136 380L136 158Z M316 132L382 132L272 256L382 380L316 380L208 276L208 236Z" fill="#50fa7b" fill-rule="evenodd"/>
 </svg>

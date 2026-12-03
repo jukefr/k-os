@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Generate all K-OS visual branding assets from a single geometric spec.
 
-Color system (Dracula Purple & Green):
-  - K monogram / K glyph: Dracula Green (#50fa7b) 5-band horizontal shading
-  - -OS suffix / outer cyber frame: Dracula Purple (#bd93f9) 5-band horizontal shading
+Color system (clean solid Dracula Purple & Green, no banding):
+  - K monogram / K glyph: Dracula Green (#50fa7b)
+  - -OS suffix / outer cyber frame: Dracula Purple (#bd93f9)
   - Surfaces: Dracula dark (#282a36 / #21222c)
 
 Outputs:
@@ -13,7 +13,7 @@ Outputs:
   assets/k-os.png                - 300x300 system distributor icon (RGBA)
   assets/k-os-icon.svg.tpl       - Themeable Arcade-style icon template
   assets/preview.png             - Visual preview banner for README
-  splash/Logo.qml                - Quickshell 5-band Dracula boot/login/startup logo
+  splash/Logo.qml                - Quickshell Dracula boot/login/startup logo
   branding/screensaver.txt       - Terminal block-art K-OS wordmark
   branding/about.txt             - Terminal 54x26 cyber K emblem (sheen-compatible)
   plymouth/logo.png              - 800x188 boot/fallback Plymouth logo (RGBA)
@@ -23,7 +23,6 @@ Outputs:
 
 from __future__ import annotations
 
-import colorsys
 import math
 import struct
 import subprocess
@@ -31,39 +30,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-DRACULA_PURPLE = "bd93f9"
-DRACULA_GREEN = "50fa7b"
-DRACULA_BG = "282a36"
-DRACULA_DARK_BG = "21222c"
-
-
-def shade_bands(accent_hex: str) -> list[tuple[int, int, int]]:
-    h_hex = accent_hex.lstrip("#").lower()
-    r = int(h_hex[0:2], 16) / 255.0
-    g = int(h_hex[2:4], 16) / 255.0
-    b = int(h_hex[4:6], 16) / 255.0
-    h, l, s = colorsys.rgb_to_hls(r, g, b)
-
-    mid = max(0.45, min(0.72, l))
-    lightnesses = (
-        min(0.92, mid + (1.0 - mid) * 0.62),
-        min(0.84, mid + (1.0 - mid) * 0.30),
-        mid,
-        max(0.28, mid * 0.66),
-        max(0.18, mid * 0.38),
-    )
-    saturations = (s, s, s, s * 0.65, s * 0.50)
-
-    bands: list[tuple[int, int, int]] = []
-    for li, si in zip(lightnesses, saturations):
-        rr, gg, bb = colorsys.hls_to_rgb(h, li, si)
-        bands.append((round(rr * 255), round(gg * 255), round(bb * 255)))
-    return bands
-
-
-def hex_rgb(c: tuple[int, int, int]) -> str:
-    return f"#{c[0]:02x}{c[1]:02x}{c[2]:02x}"
-
+DRACULA_PURPLE = "#bd93f9"
+DRACULA_GREEN = "#50fa7b"
+DRACULA_DARK_BG = "#21222c"
 
 Point = tuple[float, float]
 Polygon = list[Point]
@@ -122,11 +91,11 @@ def build_wordmark_parts() -> tuple[list[Polygon], list[Polygon]]:
     y0 = 12.0
     h = 166.0
     y1 = y0 + h
-    ym = y0 + h / 2.0  # 95.0
+    ym = y0 + h / 2.0
     st = 34.0
     bevel_delta = st * (math.sqrt(2.0) - 1.0)
 
-    # --- Letter K (x = 54 .. 222) ---
+    # Letter K (x = 54 .. 222)
     kx = 54.0
     k_stem: Polygon = [
         (kx + 24.0, y0),
@@ -148,7 +117,7 @@ def build_wordmark_parts() -> tuple[list[Polygon], list[Polygon]]:
     ]
     k_polys = [k_stem, k_chevron]
 
-    # --- Cyber Dash "-" (x = 248 .. 338) ---
+    # Cyber Dash "-" (x = 248 .. 338)
     dx0, dx1 = 248.0, 338.0
     dh = 28.0
     dy0, dy1 = ym - dh / 2.0, ym + dh / 2.0
@@ -160,7 +129,7 @@ def build_wordmark_parts() -> tuple[list[Polygon], list[Polygon]]:
         (dx0, dy1),
     ]
 
-    # --- Letter O (x = 382 .. 550) ---
+    # Letter O (x = 382 .. 550)
     ox0, ox1 = 382.0, 550.0
     oc = 28.0
     ic = oc - bevel_delta
@@ -187,7 +156,7 @@ def build_wordmark_parts() -> tuple[list[Polygon], list[Polygon]]:
         (ix1 - ic, iy0),
     ]
 
-    # --- Letter S (x = 592 .. 760) ---
+    # Letter S (x = 592 .. 760)
     sx0, sx1 = 592.0, 760.0
     sc_out = 28.0
     sc_mid = 24.0
@@ -282,7 +251,7 @@ def build_emblem_parts() -> tuple[list[Polygon], list[Polygon]]:
 
 
 # ---------------------------------------------------------------------------
-# Write SVGs
+# Write clean solid SVGs (no horizontal stripes)
 # ---------------------------------------------------------------------------
 def write_svgs(
     wm_k: list[Polygon],
@@ -301,34 +270,12 @@ def write_svgs(
     em_k_d = poly_to_svg_d(em_k)
     em_all_d = poly_to_svg_d(em_frame + em_k)
 
-    purple_bands = shade_bands(DRACULA_PURPLE)
-    green_bands = shade_bands(DRACULA_GREEN)
-    band_ranges = [(0, 5), (5, 7), (7, 11), (11, 14), (14, 19)]
-
-    # Dual-tone Dracula Green K + Purple -OS wordmark SVG
-    clip_defs = []
-    band_paths = []
-    for i, (s, e) in enumerate(band_ranges):
-        y_start = round(190 * s / 19, 3)
-        y_end = round(190 * e / 19, 3)
-        clip_defs.append(
-            f'    <clipPath id="b{i}"><rect x="0" y="{y_start}" width="810" height="{round(y_end - y_start, 3)}"/></clipPath>'
-        )
-        band_paths.append(
-            f'  <path d="{wm_k_d}" fill="{hex_rgb(green_bands[i])}" fill-rule="evenodd" clip-path="url(#b{i})"/>'
-        )
-        band_paths.append(
-            f'  <path d="{wm_os_d}" fill="{hex_rgb(purple_bands[i])}" fill-rule="evenodd" clip-path="url(#b{i})"/>'
-        )
-
     logo_svg = (
         '<svg xmlns="http://www.w3.org/2000/svg" width="810" height="190" viewBox="0 0 810 190">\n'
         "  <title>K-OS</title>\n"
-        "  <defs>\n"
-        + "\n".join(clip_defs)
-        + "\n  </defs>\n"
-        + "\n".join(band_paths)
-        + "\n</svg>\n"
+        f'  <path d="{wm_k_d}" fill="{DRACULA_GREEN}" fill-rule="evenodd"/>\n'
+        f'  <path d="{wm_os_d}" fill="{DRACULA_PURPLE}" fill-rule="evenodd"/>\n'
+        "</svg>\n"
     )
     (assets_dir / "logo.svg").write_text(logo_svg, encoding="utf-8")
 
@@ -340,30 +287,12 @@ def write_svgs(
     )
     (assets_dir / "logo-mono.svg").write_text(logo_mono_svg, encoding="utf-8")
 
-    # Dual-tone Dracula Purple frame + Green K emblem SVG
-    em_clip_defs = []
-    em_band_paths = []
-    for i, (s, e) in enumerate(band_ranges):
-        y_start = round(32 + 448 * s / 19, 3)
-        y_end = round(32 + 448 * e / 19, 3)
-        em_clip_defs.append(
-            f'    <clipPath id="e{i}"><rect x="0" y="{y_start}" width="512" height="{round(y_end - y_start, 3)}"/></clipPath>'
-        )
-        em_band_paths.append(
-            f'  <path d="{em_frame_d}" fill="{hex_rgb(purple_bands[i])}" fill-rule="evenodd" clip-path="url(#e{i})"/>'
-        )
-        em_band_paths.append(
-            f'  <path d="{em_k_d}" fill="{hex_rgb(green_bands[i])}" fill-rule="evenodd" clip-path="url(#e{i})"/>'
-        )
-
     icon_svg = (
         '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">\n'
         "  <title>K-OS</title>\n"
-        "  <defs>\n"
-        + "\n".join(em_clip_defs)
-        + "\n  </defs>\n"
-        + "\n".join(em_band_paths)
-        + "\n</svg>\n"
+        f'  <path d="{em_frame_d}" fill="{DRACULA_PURPLE}" fill-rule="evenodd"/>\n'
+        f'  <path d="{em_k_d}" fill="{DRACULA_GREEN}" fill-rule="evenodd"/>\n'
+        "</svg>\n"
     )
     (assets_dir / "icon.svg").write_text(icon_svg, encoding="utf-8")
 
@@ -389,9 +318,9 @@ def write_logo_qml(wm_k: list[Polygon], wm_os: list[Polygon]) -> None:
     qml = f"""import QtQuick
 import QtQuick.Shapes
 
-// K-OS angular monospace/cyber wordmark in the Dracula Purple & Green palette:
-//   K   -> Dracula Green (#50fa7b), 5 horizontal lightness bands
-//   -OS -> Dracula Purple (#bd93f9), 5 horizontal lightness bands
+// K-OS angular monospace/cyber wordmark in solid Dracula Green & Purple:
+//   K   -> Dracula Green (#50fa7b)
+//   -OS -> Dracula Purple (#bd93f9)
 // Keeps Omarchy's 810x190 (81:19) geometry for boot splash, LUKS unlock,
 // login screen, and desktop startup cover.
 Item {{
@@ -406,63 +335,28 @@ Item {{
   readonly property string kPath: "{k_d}"
   readonly property string osPath: "{os_d}"
 
-  function shadeBands(baseColor) {{
-    const h = baseColor.hslHue < 0 ? 0 : baseColor.hslHue
-    const l = baseColor.hslLightness
-    const s = baseColor.hslSaturation
-    const mid = Math.max(0.45, Math.min(0.72, l))
-    return [
-      {{ start: 0, end: 5, color: Qt.hsla(h, s, Math.min(0.92, mid + (1 - mid) * 0.62), 1) }},
-      {{ start: 5, end: 7, color: Qt.hsla(h, s, Math.min(0.84, mid + (1 - mid) * 0.30), 1) }},
-      {{ start: 7, end: 11, color: Qt.hsla(h, s, mid, 1) }},
-      {{ start: 11, end: 14, color: Qt.hsla(h, s * 0.65, Math.max(0.28, mid * 0.66), 1) }},
-      {{ start: 14, end: 19, color: Qt.hsla(h, s * 0.50, Math.max(0.18, mid * 0.38), 1) }}
-    ]
-  }}
+  Shape {{
+    anchors.fill: parent
 
-  readonly property var greenBands: shadeBands(Qt.color("#50fa7b"))
-  readonly property var purpleBands: shadeBands(Qt.color("#bd93f9"))
+    ShapePath {{
+      fillColor: "{DRACULA_GREEN}"
+      strokeColor: "transparent"
+      fillRule: ShapePath.OddEvenFill
+      scale: Qt.size(logo.width / 810, logo.height / 190)
 
-  Repeater {{
-    model: 5
+      PathSvg {{
+        path: logo.kPath
+      }}
+    }}
 
-    Item {{
-      required property int index
-      readonly property var gBand: logo.greenBands[index]
-      readonly property var pBand: logo.purpleBands[index]
+    ShapePath {{
+      fillColor: "{DRACULA_PURPLE}"
+      strokeColor: "transparent"
+      fillRule: ShapePath.OddEvenFill
+      scale: Qt.size(logo.width / 810, logo.height / 190)
 
-      x: 0
-      y: logo.height * gBand.start / 19
-      width: logo.width
-      height: logo.height * gBand.end / 19 - y
-      clip: true
-
-      Shape {{
-        y: -parent.y
-        width: logo.width
-        height: logo.height
-
-        ShapePath {{
-          fillColor: gBand.color
-          strokeColor: "transparent"
-          fillRule: ShapePath.OddEvenFill
-          scale: Qt.size(logo.width / 810, logo.height / 190)
-
-          PathSvg {{
-            path: logo.kPath
-          }}
-        }}
-
-        ShapePath {{
-          fillColor: pBand.color
-          strokeColor: "transparent"
-          fillRule: ShapePath.OddEvenFill
-          scale: Qt.size(logo.width / 810, logo.height / 190)
-
-          PathSvg {{
-            path: logo.osPath
-          }}
-        }}
+      PathSvg {{
+        path: logo.osPath
       }}
     }}
   }}
@@ -479,7 +373,6 @@ def write_png_assets() -> None:
     plymouth_dir = ROOT / "plymouth"
     plymouth_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. System distributor icon: 300x300 RGBA
     subprocess.run(
         [
             "rsvg-convert",
@@ -491,7 +384,6 @@ def write_png_assets() -> None:
         check=True,
     )
 
-    # 2. Plymouth boot/fallback logo: 800x188 RGBA
     subprocess.run(
         [
             "rsvg-convert",
@@ -503,7 +395,6 @@ def write_png_assets() -> None:
         check=True,
     )
 
-    # 3. Plymouth fallback shutdown splash: 3840x2160 black with 180x180 centered emblem
     tmp_icon_180 = assets_dir / ".shutdown-180.png"
     subprocess.run(
         [
@@ -530,7 +421,7 @@ def write_png_assets() -> None:
     )
     tmp_icon_180.unlink(missing_ok=True)
 
-    # 4. README visual preview banner: 1200x360 dark Dracula card with emblem + wordmark
+    # README visual preview banner
     tmp_em = assets_dir / ".preview-em.png"
     tmp_wm = assets_dir / ".preview-wm.png"
     subprocess.run(
@@ -545,7 +436,7 @@ def write_png_assets() -> None:
         [
             "magick",
             "-size", "1200x360",
-            f"xc:#{DRACULA_DARK_BG}",
+            f"xc:{DRACULA_DARK_BG}",
             str(tmp_em), "-geometry", "+130+95", "-composite",
             str(tmp_wm), "-geometry", "+365+98", "-composite",
             str(assets_dir / "preview.png"),
@@ -649,7 +540,7 @@ def write_terminal_branding(
 
 
 # ---------------------------------------------------------------------------
-# Patch omarchy.ttf glyph U+E900 (gid=1) with our K-OS emblem (pure Python!)
+# Patch omarchy.ttf glyph U+E900 (gid=1) with our K-OS emblem
 # ---------------------------------------------------------------------------
 def ttf_checksum(data: bytes) -> int:
     pad = (4 - (len(data) % 4)) % 4
@@ -810,7 +701,7 @@ def main() -> None:
     write_terminal_branding(wm_k + wm_os, em_frame, em_k)
     build_patched_icon_font(em_frame + em_k)
 
-    print("Generated K-OS Dracula Purple & Green branding assets.")
+    print("Generated clean solid Dracula Purple & Green K-OS assets.")
 
 
 if __name__ == "__main__":
