@@ -79,22 +79,57 @@ apply_user() {
   fi
 
   # 4. Omarchy menu label override (~/.config/omarchy/extensions/omarchy-menu.jsonc)
+  #    Note: Omarchy's MenuModel.js normalizes user entries before merging, so a
+  #    partial {"label":"K-OS"} override clears icon/iconFont/action and turns
+  #    the row into an empty hidden submenu. Always emit the full merged entry.
   local menu_ext="$HOME/.config/omarchy/extensions/omarchy-menu.jsonc"
   install -d -m 0755 "$(dirname "$menu_ext")"
-  python3 - "$menu_ext" <<'PY'
-import re, sys
+  python3 - "$menu_ext" /usr/share/omarchy/default/omarchy/omarchy-menu.jsonc <<'PY'
+import json, re, sys
 from pathlib import Path
 
 path = Path(sys.argv[1])
-entry_key = '"update.omarchy"'
-entry_line = '  "update.omarchy": {"label": "K-OS"},'
+default_path = Path(sys.argv[2])
+
+entry = {
+    "icon": "\ue900",
+    "iconFont": "omarchy",
+    "label": "K-OS",
+    "action": "omarchy-launch-floating-terminal-with-presentation omarchy-update",
+}
+
+if default_path.exists():
+    try:
+        raw = default_path.read_text(encoding="utf-8")
+        stripped = re.sub(r'(?m)^\s*//[^\n]*(\n|$)', '', raw)
+        stripped = re.sub(r',(\s*[}\]])', r'\1', stripped)
+        default_data = json.loads(stripped)
+        if isinstance(default_data.get("update.omarchy"), dict):
+            entry = dict(default_data["update.omarchy"])
+            entry["label"] = "K-OS"
+    except Exception:
+        pass
+
+entry_body = f'  "update.omarchy": {json.dumps(entry, ensure_ascii=False)}'
 
 if not path.exists():
-    path.write_text("{\n" + entry_line.rstrip(",") + "\n}\n", encoding="utf-8")
+    path.write_text("{\n  // K-OS branding override\n" + entry_body + "\n}\n", encoding="utf-8")
     sys.exit(0)
 
 text = path.read_text(encoding="utf-8")
-if re.search(r'(?m)^\s*"update\.omarchy"\s*:', text):
+lines = text.splitlines()
+
+# Update an existing K-OS override in place (e.g. migrating an older partial override)
+existing_re = re.compile(r'^(\s*)"update\.omarchy"\s*:\s*.*?(,?)\s*$')
+for i, ln in enumerate(lines):
+    m = existing_re.match(ln)
+    if not m:
+        continue
+    prev_is_kos = i > 0 and lines[i - 1].strip() == "// K-OS branding override"
+    has_kos_label = bool(re.search(r'"label"\s*:\s*"K-OS"', ln))
+    if prev_is_kos or has_kos_label:
+        lines[i] = entry_body + m.group(2)
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     sys.exit(0)
 
 # Find last closing brace and insert safely before it
@@ -111,16 +146,16 @@ code_lines = [
 has_prior_entry = len(code_lines) > 1 or (len(code_lines) == 1 and code_lines[0] != "{")
 if has_prior_entry and not before.endswith(","):
     # Append comma on the last non-comment line if needed
-    lines = before.splitlines()
-    for i in range(len(lines) - 1, -1, -1):
-        s = lines[i].strip()
+    blines = before.splitlines()
+    for i in range(len(blines) - 1, -1, -1):
+        s = blines[i].strip()
         if s and not s.startswith("//") and s != "{":
             if not s.endswith(","):
-                lines[i] = lines[i] + ","
+                blines[i] = blines[i] + ","
             break
-    before = "\n".join(lines)
+    before = "\n".join(blines)
 
-new_text = before + "\n  // K-OS branding override\n  \"update.omarchy\": {\"label\": \"K-OS\"}\n}\n"
+new_text = before + "\n  // K-OS branding override\n" + entry_body + "\n}\n"
 path.write_text(new_text, encoding="utf-8")
 PY
 
@@ -166,16 +201,25 @@ uninstall_user() {
   local menu_ext="$HOME/.config/omarchy/extensions/omarchy-menu.jsonc"
   if [[ -f $menu_ext ]]; then
     python3 - "$menu_ext" <<'PY'
-import sys
+import re, sys
 from pathlib import Path
 
 path = Path(sys.argv[1])
 lines = path.read_text(encoding="utf-8").splitlines()
-out = [
-    ln for ln in lines
-    if ln.strip() != '// K-OS branding override'
-    and ln.strip() not in ('"update.omarchy": {"label": "K-OS"}', '"update.omarchy": {"label": "K-OS"},')
-]
+out = []
+skip_next_kos = False
+for ln in lines:
+    stripped = ln.strip()
+    if stripped == '// K-OS branding override':
+        skip_next_kos = True
+        continue
+    if skip_next_kos and re.match(r'^"update\.omarchy"\s*:', stripped):
+        skip_next_kos = False
+        continue
+    skip_next_kos = False
+    if re.match(r'^"update\.omarchy"\s*:', stripped) and re.search(r'"label"\s*:\s*"K-OS"', stripped):
+        continue
+    out.append(ln)
 path.write_text("\n".join(out) + "\n", encoding="utf-8")
 PY
   fi
@@ -559,7 +603,7 @@ show_status() {
   check "About ASCII"       '[[ -f "$HOME/.config/omarchy/branding/about.txt" ]] && cmp -s "$SRC_DIR/branding/about.txt" "$HOME/.config/omarchy/branding/about.txt"' "$HOME/.config/omarchy/branding/about.txt"
   check "Screensaver ASCII" '[[ -f "$HOME/.config/omarchy/branding/screensaver.txt" ]] && cmp -s "$SRC_DIR/branding/screensaver.txt" "$HOME/.config/omarchy/branding/screensaver.txt"' "$HOME/.config/omarchy/branding/screensaver.txt"
   check "Icon font U+E900"  '[[ -f "$HOME/.local/share/fonts/omarchy.ttf" ]]' "$HOME/.local/share/fonts/omarchy.ttf"
-  check "Menu override"     'grep -q "\"update.omarchy\"" "$HOME/.config/omarchy/extensions/omarchy-menu.jsonc" 2>/dev/null' "$HOME/.config/omarchy/extensions/omarchy-menu.jsonc"
+  check "Menu override"     'grep -qE "\"update\\.omarchy\".*\"action\"" "$HOME/.config/omarchy/extensions/omarchy-menu.jsonc" 2>/dev/null' "$HOME/.config/omarchy/extensions/omarchy-menu.jsonc"
   check "Theme installed"   '[[ -f "$HOME/.config/omarchy/themes/k-os-dracula/colors.toml" ]]' "$(omarchy theme current 2>/dev/null || echo 'unknown')"
   check "Pacman hook"       '[[ -f /etc/pacman.d/hooks/89-k-os-branding.hook ]]' "/etc/pacman.d/hooks/89-k-os-branding.hook"
   check "Omarchy hooks"     '[[ -x "$HOME/.config/omarchy/hooks/theme-set.d/99-k-os-splash" && -x "$HOME/.config/omarchy/hooks/post-update.d/99-k-os-branding" ]]' "theme-set.d + post-update.d"
