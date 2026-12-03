@@ -12,7 +12,8 @@ Outputs:
   assets/icon.svg                - Dracula Purple-frame / Green-K emblem (512x512)
   assets/k-os.png                - 300x300 system distributor icon (RGBA)
   assets/k-os-icon.svg.tpl       - Themeable Arcade-style icon template
-  assets/preview.png             - Visual preview banner for README
+  assets/brand-banner.png        - Visual preview banner for README
+  assets/desktop-preview.png     - Desktop theme preview screenshot for README
   splash/Logo.qml                - Quickshell Dracula boot/login/startup logo
   branding/screensaver.txt       - Terminal block-art K-OS wordmark
   branding/about.txt             - Terminal 54x26 cyber K emblem (sheen-compatible)
@@ -439,7 +440,7 @@ def write_png_assets() -> None:
             f"xc:{DRACULA_DARK_BG}",
             str(tmp_em), "-geometry", "+165+96", "-composite",
             str(tmp_wm), "-geometry", "+347+96", "-composite",
-            str(assets_dir / "preview.png"),
+            str(assets_dir / "brand-banner.png"),
         ],
         check=True,
     )
@@ -449,7 +450,7 @@ def write_png_assets() -> None:
     # Desktop theme preview banner (if theme wallpaper exists)
     bg_src = ROOT / "theme/k-os-dracula/backgrounds/1-neon-corridor.jpg"
     if bg_src.exists():
-        write_theme_preview(bg_src, assets_dir / "theme-preview.png")
+        write_theme_preview(bg_src, assets_dir / "desktop-preview.png")
 
 
 def write_theme_preview(bg_src: Path, out_png: Path) -> None:
