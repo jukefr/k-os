@@ -30,9 +30,9 @@ hl.layer_rule({
   ignore_alpha = 0.2,
 })
 
--- Almost solid windows with subtle transparency (active / inactive / fullscreen).
-o.window(".*", { opacity = "0.96 override 0.93 override 1.0 override" })
-o.transparent_window({ tag = "terminal" }, "0.95 override 0.91 override 1.0 override")
+-- Almost solid active windows with ~10% more translucent inactive windows (active / inactive / fullscreen).
+o.window(".*", { opacity = "0.96 override 0.83 override 1.0 override" })
+o.transparent_window({ tag = "terminal" }, "0.95 override 0.81 override 1.0 override")
 
 -- Keep browsers, Chromium web apps, media players/viewers, and games completely solid.
 -- NOTE: o.window mutates its rules table in place, so each rule needs a fresh table.
