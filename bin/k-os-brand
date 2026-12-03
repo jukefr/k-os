@@ -1,0 +1,620 @@
+#!/usr/bin/env bash
+# K-OS branding manager for Omarchy Linux.
+# Applies, verifies, updates, or uninstalls K-OS branding across bootloader,
+# initramfs splash, login screen, startup cover, shutdown splash, Plymouth,
+# OS release, fastfetch/About, screensaver, menu, icon font, and theme —
+# without modifying any file inside /usr/share/omarchy/.
+
+set -euo pipefail
+
+# Locate asset source: either installed tree (/usr/local/share/k-os/src) or repo checkout
+SCRIPT_PATH=$(readlink -f "$0")
+SCRIPT_DIR=$(dirname "$SCRIPT_PATH")
+if [[ -f "$SCRIPT_DIR/../assets/logo.svg" ]]; then
+  SRC_DIR=$(readlink -f "$SCRIPT_DIR/..")
+elif [[ -f "/usr/local/share/k-os/src/assets/logo.svg" ]]; then
+  SRC_DIR="/usr/local/share/k-os/src"
+else
+  echo "k-os-brand: cannot find K-OS branding source directory" >&2
+  exit 1
+fi
+
+SYS_ROOT="/usr/local/share/k-os"
+BACKUP_DIR="$SYS_ROOT/backups"
+
+# ---------------------------------------------------------------------------
+# Privilege elevation helper (sudo in interactive tty, pkexec with reason otherwise)
+# ---------------------------------------------------------------------------
+run_as_root() {
+  if (( EUID == 0 )); then
+    "$@"
+    return
+  fi
+
+  if [[ -t 0 ]]; then
+    sudo "$@"
+  else
+    local cmd=("$@")
+    if command -v omarchy-shell >/dev/null 2>&1; then
+      omarchy-shell -q omarchy.polkit expect "${cmd[*]}" "K-OS branding needs root access to update system boot, splash, and OS files" >/dev/null 2>&1 || true
+    fi
+    pkexec "${cmd[@]}"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# User-level branding (~/.config, ~/.local)
+# ---------------------------------------------------------------------------
+apply_user() {
+  echo "==> Applying K-OS user branding..."
+
+  # 1. Screensaver & About ASCII branding
+  install -d -m 0755 "$HOME/.config/omarchy/branding"
+  install -m 0644 "$SRC_DIR/branding/screensaver.txt" "$HOME/.config/omarchy/branding/screensaver.txt"
+  install -m 0644 "$SRC_DIR/branding/about.txt" "$HOME/.config/omarchy/branding/about.txt"
+
+  # Clear cached About window fit so it re-measures cleanly on next launch
+  rm -f "$HOME/.local/state/omarchy/windows/about.fit"
+
+  # 2. User icon font override (replaces U+E900 with K-OS emblem, preserves all other glyphs)
+  if [[ -f "$SRC_DIR/fonts/omarchy.ttf" ]]; then
+    install -d -m 0755 "$HOME/.local/share/fonts"
+    install -m 0644 "$SRC_DIR/fonts/omarchy.ttf" "$HOME/.local/share/fonts/omarchy.ttf"
+    fc-cache -f "$HOME/.local/share/fonts" >/dev/null 2>&1 || true
+  fi
+
+  # 3. K-OS Dracula Omarchy theme
+  if [[ -d "$SRC_DIR/theme/k-os-dracula" ]]; then
+    install -d -m 0755 "$HOME/.config/omarchy/themes/k-os-dracula/backgrounds"
+    install -m 0644 "$SRC_DIR/theme/k-os-dracula/colors.toml" "$HOME/.config/omarchy/themes/k-os-dracula/colors.toml"
+    for bg in "$SRC_DIR/theme/k-os-dracula/backgrounds"/*; do
+      [[ -f $bg ]] || continue
+      install -m 0644 "$bg" "$HOME/.config/omarchy/themes/k-os-dracula/backgrounds/$(basename "$bg")"
+    done
+  fi
+
+  # 4. Omarchy menu label override (~/.config/omarchy/extensions/omarchy-menu.jsonc)
+  local menu_ext="$HOME/.config/omarchy/extensions/omarchy-menu.jsonc"
+  install -d -m 0755 "$(dirname "$menu_ext")"
+  python3 - "$menu_ext" <<'PY'
+import re, sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+entry_key = '"update.omarchy"'
+entry_line = '  "update.omarchy": {"label": "K-OS"},'
+
+if not path.exists():
+    path.write_text("{\n" + entry_line.rstrip(",") + "\n}\n", encoding="utf-8")
+    sys.exit(0)
+
+text = path.read_text(encoding="utf-8")
+if re.search(r'(?m)^\s*"update\.omarchy"\s*:', text):
+    sys.exit(0)
+
+# Find last closing brace and insert safely before it
+idx = text.rfind("}")
+if idx == -1:
+    sys.exit(0)
+
+before = text[:idx].rstrip()
+# Determine whether there is already an uncommented JSON entry before '}'
+code_lines = [
+    ln.strip() for ln in before.splitlines()
+    if ln.strip() and not ln.strip().startswith("//")
+]
+has_prior_entry = len(code_lines) > 1 or (len(code_lines) == 1 and code_lines[0] != "{")
+if has_prior_entry and not before.endswith(","):
+    # Append comma on the last non-comment line if needed
+    lines = before.splitlines()
+    for i in range(len(lines) - 1, -1, -1):
+        s = lines[i].strip()
+        if s and not s.startswith("//") and s != "{":
+            if not s.endswith(","):
+                lines[i] = lines[i] + ","
+            break
+    before = "\n".join(lines)
+
+new_text = before + "\n  // K-OS branding override\n  \"update.omarchy\": {\"label\": \"K-OS\"}\n}\n"
+path.write_text(new_text, encoding="utf-8")
+PY
+
+  # 5. Omarchy hooks (theme-set keeps shutdown.png K-OS branded; post-update safety net)
+  install -d -m 0755 "$HOME/.config/omarchy/hooks/theme-set.d" "$HOME/.config/omarchy/hooks/post-update.d"
+  install -m 0755 "$SRC_DIR/hooks/theme-set-k-os-splash" "$HOME/.config/omarchy/hooks/theme-set.d/99-k-os-splash"
+  install -m 0755 "$SRC_DIR/hooks/post-update-k-os-branding" "$HOME/.config/omarchy/hooks/post-update.d/99-k-os-branding"
+
+  # 6. User PATH precedence for K-OS startup cover and terminal logo wrappers
+  #    (beats /usr/share/omarchy/bin without shadowing any unrelated binaries).
+  install -d -m 0755 "$HOME/.local/share/k-os/bin" "$HOME/.config/uwsm/env.d"
+  ln -sfn /usr/local/bin/omarchy-launch-shell "$HOME/.local/share/k-os/bin/omarchy-launch-shell"
+  ln -sfn /usr/local/bin/omarchy-show-logo "$HOME/.local/share/k-os/bin/omarchy-show-logo"
+  printf '%s\n' 'export PATH="$HOME/.local/share/k-os/bin:$PATH"' >"$HOME/.config/uwsm/env.d/99-k-os"
+  chmod 0644 "$HOME/.config/uwsm/env.d/99-k-os"
+
+  echo "    User branding applied."
+}
+
+uninstall_user() {
+  echo "==> Removing K-OS user branding..."
+
+  if [[ -f /usr/share/omarchy/logo.txt ]]; then
+    install -d -m 0755 "$HOME/.config/omarchy/branding"
+    cp /usr/share/omarchy/logo.txt "$HOME/.config/omarchy/branding/screensaver.txt"
+  fi
+  if [[ -f /usr/share/omarchy/icon.txt ]]; then
+    cp /usr/share/omarchy/icon.txt "$HOME/.config/omarchy/branding/about.txt"
+  fi
+  rm -f "$HOME/.local/state/omarchy/windows/about.fit"
+
+  if [[ -f "$HOME/.local/share/fonts/omarchy.ttf" ]]; then
+    rm -f "$HOME/.local/share/fonts/omarchy.ttf"
+    fc-cache -f "$HOME/.local/share/fonts" >/dev/null 2>&1 || true
+  fi
+
+  rm -f "$HOME/.config/omarchy/hooks/theme-set.d/99-k-os-splash"
+  rm -f "$HOME/.config/omarchy/hooks/post-update.d/99-k-os-branding"
+  rm -f "$HOME/.config/uwsm/env.d/99-k-os"
+  rm -rf "$HOME/.local/share/k-os"
+
+  # Remove only our K-OS override lines from omarchy-menu.jsonc
+  local menu_ext="$HOME/.config/omarchy/extensions/omarchy-menu.jsonc"
+  if [[ -f $menu_ext ]]; then
+    python3 - "$menu_ext" <<'PY'
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+lines = path.read_text(encoding="utf-8").splitlines()
+out = [
+    ln for ln in lines
+    if ln.strip() != '// K-OS branding override'
+    and ln.strip() not in ('"update.omarchy": {"label": "K-OS"}', '"update.omarchy": {"label": "K-OS"},')
+]
+path.write_text("\n".join(out) + "\n", encoding="utf-8")
+PY
+  fi
+
+  echo "    User branding restored to Omarchy defaults."
+}
+
+# ---------------------------------------------------------------------------
+# System-level branding (requires root; never modifies /usr/share/omarchy/)
+# ---------------------------------------------------------------------------
+sync_splash_ui_symlinks() {
+  local dst="$SYS_ROOT/splash/ui"
+  install -d -m 0755 "$dst"
+  # Remove stale symlinks first
+  find "$dst" -maxdepth 1 -type l -delete
+  for f in /usr/share/omarchy/default/splash/ui/*.qml; do
+    [[ -f $f ]] || continue
+    local base
+    base=$(basename "$f")
+    [[ $base == "Logo.qml" ]] && continue
+    ln -sfn "$f" "$dst/$base"
+  done
+  install -m 0644 "$SYS_ROOT/splash/Logo.qml" "$dst/Logo.qml"
+}
+
+write_os_release() {
+  local version="rolling"
+  if [[ -f /usr/share/omarchy/etc-overrides/os-release ]]; then
+    version=$(sed -n 's/^VERSION_ID="\?\([^"]*\)"\?$/\1/p' /usr/share/omarchy/etc-overrides/os-release | head -n 1)
+  elif [[ -f /usr/share/omarchy/version ]]; then
+    version=$(tr -d '[:space:]' </usr/share/omarchy/version)
+  fi
+  version=${version:-rolling}
+
+  cat >/etc/os-release <<EOF
+NAME="K-OS"
+PRETTY_NAME="K-OS"
+ID=k-os
+ID_LIKE="omarchy arch"
+BUILD_ID="$version"
+VERSION_ID="$version"
+ANSI_COLOR="38;2;189;147;249"
+HOME_URL="https://github.com/jukefr/k-os"
+DOCUMENTATION_URL="https://github.com/jukefr/k-os"
+BUG_REPORT_URL="https://github.com/jukefr/k-os/issues"
+LOGO=k-os
+EOF
+  chmod 0644 /etc/os-release
+
+  cat >/etc/lsb-release <<'EOF'
+DISTRIB_ID="K-OS"
+DISTRIB_RELEASE="rolling"
+DISTRIB_DESCRIPTION="K-OS"
+EOF
+  chmod 0644 /etc/lsb-release
+}
+
+patch_fastfetch_config() {
+  local ff="/etc/fastfetch/config.jsonc"
+  [[ -f $ff ]] || return 0
+  if [[ ! -f "$BACKUP_DIR/fastfetch-config.jsonc" ]]; then
+    cp -a "$ff" "$BACKUP_DIR/fastfetch-config.jsonc"
+  fi
+  python3 - "$ff" <<'PY'
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+text = text.replace('echo \\"Omarchy $version\\"', 'echo \\"K-OS $version\\"')
+text = text.replace('"color": { "1": "green" }', '"color": { "1": "38;2;189;147;249" }')
+path.write_text(text, encoding="utf-8")
+PY
+  chmod 0644 "$ff"
+}
+
+patch_greetd_config() {
+  local gd="/etc/greetd/config.toml"
+  [[ -f $gd ]] || return 0
+  if [[ ! -f "$BACKUP_DIR/greetd-config.toml" ]]; then
+    cp -a "$gd" "$BACKUP_DIR/greetd-config.toml"
+  fi
+  sed -i 's|/usr/share/omarchy/default/splash/greeter|/usr/local/libexec/k-os-greeter|g' "$gd"
+  chmod 0644 "$gd"
+}
+
+patch_limine_config() {
+  local conf="/boot/limine.conf"
+  [[ -f $conf ]] || return 0
+  if [[ ! -f "$BACKUP_DIR/limine.conf" ]]; then
+    cp -a "$conf" "$BACKUP_DIR/limine.conf"
+  fi
+
+  python3 - "$conf" <<'PY'
+import re, sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+
+replacements = {
+    "interface_branding": "K-OS Bootloader",
+    "interface_branding_color": "bd93f9",
+    "interface_help_color": "50fa7b",
+    "interface_help_color_bright": "69ff94",
+    "term_background": "282a36",
+    "backdrop": "282a36",
+    "term_palette": "21222c;ff5555;50fa7b;f1fa8c;bd93f9;ff79c6;8be9fd;f8f8f2",
+    "term_palette_bright": "6272a4;ff6e6e;69ff94;ffffa5;d6acff;ff92df;a4ffff;ffffff",
+    "term_foreground": "f8f8f2",
+    "term_foreground_bright": "ffffff",
+    "term_background_bright": "44475a",
+}
+
+lines = text.splitlines()
+out = []
+seen = set()
+
+for line in lines:
+    # Rename top-level /Omarchy OS entry to /K-OS (machine-id comment keeps targeting intact)
+    if re.match(r'^/\+?\s*Omarchy\s*$', line):
+        prefix = "/+" if line.startswith("/+") else "/"
+        out.append(f"{prefix}K-OS")
+        continue
+
+    matched = False
+    for key, val in replacements.items():
+        if re.match(rf'^\s*{re.escape(key)}\s*:', line):
+            out.append(f"{key}: {val}")
+            seen.add(key)
+            matched = True
+            break
+    if not matched:
+        out.append(line)
+
+# If interface_branding wasn't present at all, insert near top
+if "interface_branding" not in seen:
+    out.insert(0, "interface_branding: K-OS Bootloader")
+
+path.write_text("\n".join(out) + "\n", encoding="utf-8")
+PY
+}
+
+install_sudoers_rule() {
+  local tmp
+  tmp=$(mktemp)
+  cp "$SRC_DIR/config/sudoers-k-os-splash-icon" "$tmp"
+  chmod 0440 "$tmp"
+  if visudo -cf "$tmp" >/dev/null 2>&1; then
+    mv -f "$tmp" /etc/sudoers.d/k-os-splash-icon
+    chown root:root /etc/sudoers.d/k-os-splash-icon
+    chmod 0440 /etc/sudoers.d/k-os-splash-icon
+  else
+    rm -f "$tmp"
+    echo "k-os-brand: visudo validation failed for sudoers-k-os-splash-icon" >&2
+    return 1
+  fi
+}
+
+apply_system() {
+  if (( EUID != 0 )); then
+    run_as_root "$SCRIPT_PATH" apply-system "$@"
+    return
+  fi
+
+  export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+  export OMARCHY_PATH="${OMARCHY_PATH:-/usr/share/omarchy}"
+
+  local no_rebuild=false
+  for arg in "$@"; do
+    [[ $arg == "--no-rebuild" ]] && no_rebuild=true
+  done
+
+  echo "==> Applying K-OS system branding..."
+  install -d -m 0755 "$SYS_ROOT" "$BACKUP_DIR" "$SYS_ROOT/src" \
+    "$SYS_ROOT/splash" "$SYS_ROOT/shell" "$SYS_ROOT/branding" \
+    /usr/local/bin /usr/local/libexec /usr/local/libexec/k-os-startup-cover-bin
+
+  # 1. Stage canonical source copy under /usr/local/share/k-os/src so pacman hooks
+  #    and uninstall keep working even if the user moves their git checkout.
+  if [[ "$SRC_DIR" != "$SYS_ROOT/src" ]]; then
+    for sub in assets branding config fonts hooks plymouth splash; do
+      if [[ -d "$SRC_DIR/$sub" ]]; then
+        rm -rf "${SYS_ROOT:?}/src/$sub"
+        cp -a "$SRC_DIR/$sub" "$SYS_ROOT/src/$sub"
+      fi
+    done
+  fi
+
+  # 2. Install binaries and wrappers into /usr/local/{bin,libexec}
+  install -m 0755 "$SCRIPT_PATH" /usr/local/bin/k-os-brand
+  install -m 0755 "$SRC_DIR/bin/k-os-splash-icon" /usr/local/bin/k-os-splash-icon
+  install -m 0755 "$SRC_DIR/bin/omarchy-launch-shell" /usr/local/bin/omarchy-launch-shell
+  install -m 0755 "$SRC_DIR/bin/omarchy-show-logo" /usr/local/bin/omarchy-show-logo
+  install -m 0755 "$SRC_DIR/bin/k-os-quickshell-shim" /usr/local/libexec/k-os-startup-cover-bin/quickshell
+  install -m 0755 "$SRC_DIR/splash/greeter" /usr/local/libexec/k-os-greeter
+
+  # 3. Install K-OS splash assets (boot splash, login screen, startup cover)
+  install -m 0644 "$SRC_DIR/splash/Logo.qml" "$SYS_ROOT/splash/Logo.qml"
+  install -m 0644 "$SRC_DIR/splash/greeter.lua" "$SYS_ROOT/splash/greeter.lua"
+  install -m 0644 "$SRC_DIR/splash/startup-cover.qml" "$SYS_ROOT/shell/startup-cover.qml"
+  ln -sfn /usr/share/omarchy/shell/Commons "$SYS_ROOT/shell/Commons"
+  install -m 0644 "$SRC_DIR/branding/screensaver.txt" "$SYS_ROOT/branding/screensaver.txt"
+  sync_splash_ui_symlinks
+
+  # 4. Plymouth theme (/usr/share/plymouth/themes/k-os/) + /etc/plymouth/plymouthd.conf
+  local ply_dst="/usr/share/plymouth/themes/k-os"
+  install -d -m 0755 "$ply_dst"
+  for stock_png in bullet.png entry.png lock.png progress_bar.png progress_box.png; do
+    if [[ -f "/usr/share/omarchy/default/plymouth/$stock_png" ]]; then
+      install -m 0644 "/usr/share/omarchy/default/plymouth/$stock_png" "$ply_dst/$stock_png"
+    fi
+  done
+  install -m 0644 "$SRC_DIR/plymouth/k-os.plymouth" "$ply_dst/k-os.plymouth"
+  install -m 0644 "$SRC_DIR/plymouth/k-os.script" "$ply_dst/k-os.script"
+  install -m 0644 "$SRC_DIR/plymouth/logo.png" "$ply_dst/logo.png"
+  install -m 0644 "$SRC_DIR/plymouth/shutdown.png" "$ply_dst/shutdown.png"
+  install -d -m 0755 /etc/plymouth
+  install -m 0644 "$SRC_DIR/config/plymouthd.conf" /etc/plymouth/plymouthd.conf
+
+  # 5. Dynamic themed shutdown icon (/var/lib/omarchy/login/shutdown.png) + sudoers rule
+  /usr/local/bin/k-os-splash-icon
+  install_sudoers_rule
+
+  # 6. OS identity (/etc/os-release, /etc/lsb-release, system icons)
+  write_os_release
+  install -d -m 0755 /usr/share/icons/hicolor/scalable/apps /usr/share/pixmaps
+  install -m 0644 "$SRC_DIR/assets/icon.svg" /usr/share/icons/hicolor/scalable/apps/k-os.svg
+  install -m 0644 "$SRC_DIR/assets/k-os.png" /usr/share/pixmaps/k-os.png
+  command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q /usr/share/icons/hicolor 2>/dev/null || true
+
+  # 7. Fastfetch About config + greetd login screen
+  patch_fastfetch_config
+  patch_greetd_config
+
+  # 8. Initramfs splash hook (never modifies /usr/share/omarchy/)
+  install -d -m 0755 /etc/initcpio/install /etc/mkinitcpio.conf.d
+  install -m 0755 "$SRC_DIR/config/initcpio-install-k-os-splash" /etc/initcpio/install/k-os-splash
+  install -m 0644 "$SRC_DIR/config/mkinitcpio-dropin.conf" /etc/mkinitcpio.conf.d/zz-k-os-splash.conf
+
+  # 9. Limine bootloader drop-in & /boot/limine.conf Dracula Purple/Green branding
+  if [[ -d /etc/limine-entry-tool.d ]]; then
+    install -m 0644 "$SRC_DIR/config/limine-dropin.conf" /etc/limine-entry-tool.d/zz-k-os.conf
+  fi
+  patch_limine_config
+
+  # 10. Pacman post-transaction hook (runs at 89, right before 91-omarchy-initcpio-rebuild)
+  install -d -m 0755 /etc/pacman.d/hooks
+  install -m 0644 "$SRC_DIR/config/pacman-hook-k-os.hook" /etc/pacman.d/hooks/89-k-os-branding.hook
+
+  # 11. Rebuild boot images & sync Limine entries unless --no-rebuild (pacman hook mode)
+  if [[ $no_rebuild == false ]]; then
+    echo "==> Rebuilding boot images (initramfs + UKI) with K-OS boot splash..."
+    if command -v omarchy-boot-rebuild >/dev/null 2>&1; then
+      omarchy-boot-rebuild
+    elif command -v mkinitcpio >/dev/null 2>&1; then
+      mkinitcpio -P
+    fi
+    if command -v omarchy-boot-sync-initcpio >/dev/null 2>&1; then
+      omarchy-boot-sync-initcpio --record || true
+    fi
+    if command -v limine-snapper-sync >/dev/null 2>&1; then
+      limine-snapper-sync || true
+    fi
+    # Ensure limine.conf keeps K-OS Dracula branding if limine-update touched anything
+    patch_limine_config
+  fi
+
+  echo "    System branding applied."
+}
+
+uninstall_system() {
+  if (( EUID != 0 )); then
+    run_as_root "$SCRIPT_PATH" uninstall-system "$@"
+    return
+  fi
+
+  export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+  export OMARCHY_PATH="${OMARCHY_PATH:-/usr/share/omarchy}"
+
+  echo "==> Removing K-OS system branding and restoring Omarchy defaults..."
+
+  # Remove pacman hook, sudoers, initcpio hooks, limine drop-in
+  rm -f /etc/pacman.d/hooks/89-k-os-branding.hook
+  rm -f /etc/sudoers.d/k-os-splash-icon
+  rm -f /etc/initcpio/install/k-os-splash
+  rm -f /etc/mkinitcpio.conf.d/zz-k-os-splash.conf
+  rm -f /etc/limine-entry-tool.d/zz-k-os.conf
+
+  # Remove wrappers & Plymouth theme & icons
+  rm -f /usr/local/bin/omarchy-launch-shell
+  rm -f /usr/local/bin/omarchy-show-logo
+  rm -f /usr/local/bin/k-os-splash-icon
+  rm -f /usr/local/bin/k-os-brand
+  rm -f /usr/local/libexec/k-os-greeter
+  rm -rf /usr/local/libexec/k-os-startup-cover-bin
+  rm -rf /usr/share/plymouth/themes/k-os
+  rm -f /usr/share/icons/hicolor/scalable/apps/k-os.svg /usr/share/pixmaps/k-os.png
+
+  # Restore /etc/os-release, /etc/lsb-release, /etc/plymouth/plymouthd.conf
+  if [[ -f /usr/share/omarchy/etc-overrides/os-release ]]; then
+    cp -f /usr/share/omarchy/etc-overrides/os-release /etc/os-release
+    chmod 0644 /etc/os-release
+  fi
+  cat >/etc/lsb-release <<'EOF'
+DISTRIB_ID="Arch"
+DISTRIB_RELEASE="rolling"
+DISTRIB_DESCRIPTION="Arch Linux"
+EOF
+  chmod 0644 /etc/lsb-release
+  if [[ -f /usr/share/omarchy/etc-overrides/plymouth-plymouthd.conf ]]; then
+    cp -f /usr/share/omarchy/etc-overrides/plymouth-plymouthd.conf /etc/plymouth/plymouthd.conf
+    chmod 0644 /etc/plymouth/plymouthd.conf
+  fi
+
+  # Restore backups for fastfetch, greetd, limine
+  if [[ -f "$BACKUP_DIR/fastfetch-config.jsonc" ]]; then
+    cp -f "$BACKUP_DIR/fastfetch-config.jsonc" /etc/fastfetch/config.jsonc
+    chmod 0644 /etc/fastfetch/config.jsonc
+  fi
+  if [[ -f "$BACKUP_DIR/greetd-config.toml" ]]; then
+    cp -f "$BACKUP_DIR/greetd-config.toml" /etc/greetd/config.toml
+    chmod 0644 /etc/greetd/config.toml
+  elif [[ -f /etc/greetd/config.toml ]]; then
+    sed -i 's|/usr/local/libexec/k-os-greeter|/usr/share/omarchy/default/splash/greeter|g' /etc/greetd/config.toml
+  fi
+  if [[ -f "$BACKUP_DIR/limine.conf" ]]; then
+    cp -f "$BACKUP_DIR/limine.conf" /boot/limine.conf
+  fi
+
+  # Re-render Omarchy's default shutdown icon
+  if [[ -x /usr/bin/omarchy-theme-set-splash-icon ]]; then
+    local accent="8be9fd"
+    if [[ -f /var/lib/omarchy/login/colors ]]; then
+      accent=$(sed -n 's/^accent=#\?\([0-9a-fA-F]\{6\}\)$/\1/p' /var/lib/omarchy/login/colors | head -n 1)
+      accent=${accent:-8be9fd}
+    fi
+    /usr/bin/omarchy-theme-set-splash-icon "${accent,,}" /var/lib/omarchy/login/shutdown.png || true
+  fi
+
+  rm -rf "$SYS_ROOT"
+
+  echo "==> Rebuilding boot images with stock Omarchy splash..."
+  if command -v omarchy-boot-rebuild >/dev/null 2>&1; then
+    omarchy-boot-rebuild
+  elif command -v mkinitcpio >/dev/null 2>&1; then
+    mkinitcpio -P
+  fi
+  if command -v limine-snapper-sync >/dev/null 2>&1; then
+    limine-snapper-sync || true
+  fi
+
+  echo "    System branding restored to Omarchy defaults."
+}
+
+# ---------------------------------------------------------------------------
+# Status check
+# ---------------------------------------------------------------------------
+show_status() {
+  local ok="[OK]" miss="[--]"
+  check() {
+    local label=$1 cond=$2 detail=${3:-}
+    if eval "$cond"; then
+      printf '%s %-24s %s\n' "$ok" "$label" "$detail"
+    else
+      printf '%s %-24s %s\n' "$miss" "$label" "$detail"
+    fi
+  }
+
+  echo "K-OS Branding Status"
+  echo "--------------------"
+  check "OS release"        'grep -q "^NAME=\"K-OS\"" /etc/os-release 2>/dev/null' "$(grep '^PRETTY_NAME=' /etc/os-release 2>/dev/null || true)"
+  check "LSB release"       'grep -q "^DISTRIB_ID=\"K-OS\"" /etc/lsb-release 2>/dev/null' "$(grep '^DISTRIB_ID=' /etc/lsb-release 2>/dev/null || true)"
+  check "Limine drop-in"    'grep -q "^TARGET_OS_NAME=\"K-OS\"" /etc/limine-entry-tool.d/zz-k-os.conf 2>/dev/null' "/etc/limine-entry-tool.d/zz-k-os.conf"
+  check "Initcpio splash"   '[[ -x /etc/initcpio/install/k-os-splash && -f /etc/mkinitcpio.conf.d/zz-k-os-splash.conf ]]' "/etc/initcpio/install/k-os-splash"
+  check "Login greeter"     'grep -q "/usr/local/libexec/k-os-greeter" /etc/greetd/config.toml 2>/dev/null' "/etc/greetd/config.toml"
+  check "Startup cover"     '[[ -x /usr/local/bin/omarchy-launch-shell && -f /usr/local/share/k-os/shell/startup-cover.qml && -f "$HOME/.config/uwsm/env.d/99-k-os" ]]' "/usr/local/bin/omarchy-launch-shell + uwsm env.d"
+  check "Plymouth theme"    'grep -q "^Theme=k-os$" /etc/plymouth/plymouthd.conf 2>/dev/null' "$(grep '^Theme=' /etc/plymouth/plymouthd.conf 2>/dev/null || true)"
+  check "Shutdown icon"     '[[ -x /usr/local/bin/k-os-splash-icon && -f /var/lib/omarchy/login/shutdown.png ]]' "/var/lib/omarchy/login/shutdown.png"
+  check "Fastfetch / About" 'grep -q "K-OS \$version" /etc/fastfetch/config.jsonc 2>/dev/null' "/etc/fastfetch/config.jsonc"
+  check "About ASCII"       '[[ -f "$HOME/.config/omarchy/branding/about.txt" ]] && cmp -s "$SRC_DIR/branding/about.txt" "$HOME/.config/omarchy/branding/about.txt"' "$HOME/.config/omarchy/branding/about.txt"
+  check "Screensaver ASCII" '[[ -f "$HOME/.config/omarchy/branding/screensaver.txt" ]] && cmp -s "$SRC_DIR/branding/screensaver.txt" "$HOME/.config/omarchy/branding/screensaver.txt"' "$HOME/.config/omarchy/branding/screensaver.txt"
+  check "Icon font U+E900"  '[[ -f "$HOME/.local/share/fonts/omarchy.ttf" ]]' "$HOME/.local/share/fonts/omarchy.ttf"
+  check "Menu override"     'grep -q "\"update.omarchy\"" "$HOME/.config/omarchy/extensions/omarchy-menu.jsonc" 2>/dev/null' "$HOME/.config/omarchy/extensions/omarchy-menu.jsonc"
+  check "Theme installed"   '[[ -f "$HOME/.config/omarchy/themes/k-os-dracula/colors.toml" ]]' "$(omarchy theme current 2>/dev/null || echo 'unknown')"
+  check "Pacman hook"       '[[ -f /etc/pacman.d/hooks/89-k-os-branding.hook ]]' "/etc/pacman.d/hooks/89-k-os-branding.hook"
+  check "Omarchy hooks"     '[[ -x "$HOME/.config/omarchy/hooks/theme-set.d/99-k-os-splash" && -x "$HOME/.config/omarchy/hooks/post-update.d/99-k-os-branding" ]]' "theme-set.d + post-update.d"
+}
+
+usage() {
+  cat <<'EOF'
+Usage: k-os-brand <command>
+
+Commands:
+  apply               Apply K-OS user and system branding and rebuild boot images
+  apply-user          Apply only user-level branding (~/.config, ~/.local, theme)
+  apply-system        Apply system-level branding (root; accepts --no-rebuild)
+  sync-splash         Re-render /var/lib/omarchy/login/shutdown.png
+  status              Show status of every K-OS branding surface
+  uninstall           Remove all K-OS branding and restore Omarchy defaults
+  uninstall-user      Restore only user-level branding
+  uninstall-system    Restore only system-level branding (root)
+EOF
+}
+
+case "${1:-}" in
+  apply)
+    apply_user
+    shift
+    apply_system "$@"
+    ;;
+  apply-user)
+    apply_user
+    ;;
+  apply-system)
+    shift
+    apply_system "$@"
+    ;;
+  sync-splash)
+    if (( EUID == 0 )); then
+      /usr/local/bin/k-os-splash-icon
+    else
+      sudo /usr/local/bin/k-os-splash-icon
+    fi
+    ;;
+  status)
+    show_status
+    ;;
+  uninstall)
+    uninstall_user
+    uninstall_system
+    ;;
+  uninstall-user)
+    uninstall_user
+    ;;
+  uninstall-system)
+    uninstall_system
+    ;;
+  -h|--help|"")
+    usage
+    ;;
+  *)
+    echo "k-os-brand: unknown command '${1}'" >&2
+    usage >&2
+    exit 1
+    ;;
+esac

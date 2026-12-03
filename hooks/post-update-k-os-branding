@@ -1,0 +1,10 @@
+#!/bin/bash
+# Omarchy post-update hook: re-verify K-OS branding after `omarchy update`.
+# Runs inside `omarchy update`'s sudo authorization window.
+
+set -u
+
+if [[ -x /usr/local/bin/k-os-brand ]]; then
+  sudo -n /usr/local/bin/k-os-brand apply-system --no-rebuild >/dev/null 2>&1 || true
+  /usr/local/bin/k-os-brand apply-user >/dev/null 2>&1 || true
+fi

@@ -1,0 +1,26 @@
+#!/bin/bash
+# K-OS login greeter wrapper for greetd.
+# Mirrors /usr/share/omarchy/default/splash/greeter while running K-OS's
+# splash UI (symlinked upstream QML files + K-OS Logo.qml).
+
+user=${1:-}
+if [[ -z $user ]] || ! getent passwd "$user" >/dev/null; then
+  user=$(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 && $7 !~ /(nologin|false)$/ { print $1; exit }')
+fi
+export OMARCHY_GREETER_USER=$user
+
+while IFS='=' read -r key value; do
+  case $key in
+    XKBLAYOUT | XKBVARIANT) export "OMARCHY_SPLASH_$key=$value" ;;
+  esac
+done < <(/usr/share/omarchy/default/splash/layouts /etc/vconsole.conf)
+
+export XDG_CACHE_HOME=$XDG_RUNTIME_DIR/cache
+export XDG_STATE_HOME=$XDG_RUNTIME_DIR/state
+export XDG_DATA_HOME=$XDG_RUNTIME_DIR/data
+
+if [[ -e /run/omarchy-splash-hold/adopt ]]; then
+  export AQ_SPLASH_ADOPT=1
+fi
+
+exec systemd-cat --identifier=k-os-greeter Hyprland --config /usr/local/share/k-os/splash/greeter.lua

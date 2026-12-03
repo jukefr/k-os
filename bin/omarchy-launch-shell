@@ -1,0 +1,8 @@
+#!/bin/bash
+# K-OS wrapper for omarchy-launch-shell.
+# Delegates straight to /usr/bin/omarchy-launch-shell while swapping only the
+# startup cover path (startup-cover.qml) via a self-cleaning quickshell shim,
+# so upstream changes to omarchy-launch-shell keep working untouched.
+
+export PATH="/usr/local/libexec/k-os-startup-cover-bin:$PATH"
+exec /usr/bin/omarchy-launch-shell "$@"

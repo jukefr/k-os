@@ -1,0 +1,24 @@
+#!/bin/bash
+# Internal shim used only by /usr/local/bin/omarchy-launch-shell.
+# Strips itself from PATH immediately and rewrites only Omarchy's
+# startup-cover.qml path to K-OS's startup-cover.qml.
+
+shim_dir="/usr/local/libexec/k-os-startup-cover-bin"
+clean_path=""
+IFS=':' read -ra parts <<<"${PATH:-}"
+for entry in "${parts[@]}"; do
+  [[ -z $entry || $entry == "$shim_dir" ]] && continue
+  clean_path="${clean_path:+$clean_path:}$entry"
+done
+export PATH="${clean_path:-/usr/local/bin:/usr/bin:/bin}"
+
+args=()
+for arg in "$@"; do
+  if [[ $arg == */shell/startup-cover.qml && -f /usr/local/share/k-os/shell/startup-cover.qml ]]; then
+    args+=("/usr/local/share/k-os/shell/startup-cover.qml")
+  else
+    args+=("$arg")
+  fi
+done
+
+exec /usr/bin/quickshell "${args[@]}"

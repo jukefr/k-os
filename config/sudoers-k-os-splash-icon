@@ -1,0 +1,4 @@
+# Allow wheel users to re-render K-OS's shutdown splash icon on theme switches
+# without a password prompt (restricted to fixed 6-hex colors and hardcoded output).
+%wheel ALL=(root) NOPASSWD: /usr/local/bin/k-os-splash-icon
+%wheel ALL=(root) NOPASSWD: /usr/local/bin/k-os-splash-icon [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f] [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]

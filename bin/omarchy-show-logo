@@ -1,0 +1,15 @@
+#!/bin/bash
+# Display the K-OS wordmark in the terminal using Dracula Green (K) and Purple (-OS).
+
+logo_file="$HOME/.config/omarchy/branding/screensaver.txt"
+[[ -r $logo_file ]] || logo_file="/usr/local/share/k-os/branding/screensaver.txt"
+[[ -r $logo_file ]] || logo_file="${OMARCHY_PATH:-/usr/share/omarchy}/logo.txt"
+
+clear
+if [[ -r $logo_file ]]; then
+  while IFS= read -r line; do
+    # Columns 0..20 hold the K (Dracula Green), the rest holds -OS (Dracula Purple)
+    printf '\033[38;2;80;250;123m%s\033[38;2;189;147;249m%s\033[0m\n' "${line:0:20}" "${line:20}"
+  done <"$logo_file"
+fi
+echo

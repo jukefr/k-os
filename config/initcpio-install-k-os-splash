@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Replaces Omarchy's boot splash Logo.qml inside the initramfs buildroot with
+# K-OS's Logo.qml without modifying any file owned by the omarchy package.
+
+build() {
+  local logo=/usr/local/share/k-os/splash/Logo.qml
+  if [[ -f "$BUILDROOT/usr/lib/omarchy-splash/ui/Logo.qml" && -f "$logo" ]]; then
+    rm -f "$BUILDROOT/usr/lib/omarchy-splash/ui/Logo.qml"
+    add_file "$logo" /usr/lib/omarchy-splash/ui/Logo.qml 644
+  fi
+}
+
+help() {
+  cat <<'HELPEOF'
+Replaces Omarchy's boot splash Logo.qml inside the initramfs with K-OS branding.
+HELPEOF
+}

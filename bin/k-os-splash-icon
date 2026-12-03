@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Render the 180x180 5-band K-OS shutdown icon in Dracula Purple & Green.
+
+Usage:
+  k-os-splash-icon [frame-hex] [k-hex] [output-path]
+
+Defaults:
+  frame-hex   = bd93f9 (Dracula Purple)
+  k-hex       = 50fa7b (Dracula Green)
+  output-path = /var/lib/omarchy/login/shutdown.png
+
+When invoked with no arguments or one/two 6-hex arguments (as allowed via
+/etc/sudoers.d/k-os-splash-icon), publishes atomically to
+/var/lib/omarchy/login/shutdown.png with mode 0644 so both ShutdownCover.qml
+and Plymouth render the same K-OS emblem.
+"""
+
+from __future__ import annotations
+
+import colorsys
+import math
+import os
+import re
+import struct
+import sys
+import tempfile
+import zlib
+
+DEFAULT_DEST = "/var/lib/omarchy/login/shutdown.png"
+DEFAULT_FRAME_HEX = "bd93f9"
+DEFAULT_K_HEX = "50fa7b"
+SIZE = 180
+BAND_RANGES = ((0, 5), (5, 7), (7, 11), (11, 14), (14, 19))
+
+
+def emblem_parts() -> tuple[list[list[tuple[float, float]]], list[list[tuple[float, float]]]]:
+    """Return (frame_polys, k_polys) mapped onto 0..180 (padding 8px each side)."""
+    scale = 164.0 / 448.0
+    offset = 8.0
+
+    def tx(x: float, y: float) -> tuple[float, float]:
+        return (offset + (x - 32.0) * scale, offset + (y - 32.0) * scale)
+
+    m = 32.0
+    s = 480.0
+    bw = 36.0
+    bevel_delta = bw * (math.sqrt(2.0) - 1.0)
+    c_big = 72.0
+    c_sm = 22.0
+    ic_big = c_big - bevel_delta
+    ic_sm = c_sm - bevel_delta
+    im = m + bw
+    is_ = s - bw
+
+    frame_outer = [
+        tx(m + c_big, m),
+        tx(s - c_sm, m),
+        tx(s, m + c_sm),
+        tx(s, s - c_big),
+        tx(s - c_big, s),
+        tx(m + c_sm, s),
+        tx(m, s - c_sm),
+        tx(m, m + c_big),
+    ]
+    frame_inner = [
+        tx(im + ic_big, im),
+        tx(im, im + ic_big),
+        tx(im, is_ - ic_sm),
+        tx(im + ic_sm, is_),
+        tx(is_ - ic_big, is_),
+        tx(is_, is_ - ic_big),
+        tx(is_, im + ic_sm),
+        tx(is_ - ic_sm, im),
+    ]
+
+    ky0, ky1, kym = 132.0, 380.0, 256.0
+    kx0, kst = 136.0, 54.0
+    k_stem = [
+        tx(kx0 + 26.0, ky0),
+        tx(kx0 + kst, ky0),
+        tx(kx0 + kst, ky1),
+        tx(kx0, ky1),
+        tx(kx0, ky0 + 26.0),
+    ]
+
+    kax = kx0 + kst + 18.0
+    krx = 382.0
+    k_arm = [
+        tx(krx - 66.0, ky0),
+        tx(krx, ky0),
+        tx(kax + 64.0, kym),
+        tx(krx, ky1),
+        tx(krx - 66.0, ky1),
+        tx(kax, kym + 20.0),
+        tx(kax, kym - 20.0),
+    ]
+    return [frame_outer, frame_inner], [k_stem, k_arm]
+
+
+def shade_bands(accent_hex: str) -> list[tuple[int, int, int]]:
+    r = int(accent_hex[0:2], 16) / 255.0
+    g = int(accent_hex[2:4], 16) / 255.0
+    b = int(accent_hex[4:6], 16) / 255.0
+    h, l, s = colorsys.rgb_to_hls(r, g, b)
+
+    mid = max(0.45, min(0.72, l))
+    lightnesses = (
+        min(0.92, mid + (1.0 - mid) * 0.62),
+        min(0.84, mid + (1.0 - mid) * 0.30),
+        mid,
+        max(0.28, mid * 0.66),
+        max(0.18, mid * 0.38),
+    )
+    saturations = (s, s, s, s * 0.65, s * 0.50)
+
+    bands = []
+    for li, si in zip(lightnesses, saturations):
+        rr, gg, bb = colorsys.hls_to_rgb(h, li, si)
+        bands.append((round(rr * 255), round(gg * 255), round(bb * 255)))
+    return bands
+
+
+def scanline_intervals(y: float, polys: list[list[tuple[float, float]]]) -> list[tuple[float, float]]:
+    xs: list[float] = []
+    for pts in polys:
+        n = len(pts)
+        for i in range(n):
+            x1, y1 = pts[i]
+            x2, y2 = pts[(i + 1) % n]
+            if (y1 > y) != (y2 > y):
+                xs.append(x1 + (y - y1) * (x2 - x1) / (y2 - y1))
+    xs.sort()
+    return [(xs[i], xs[i + 1]) for i in range(0, len(xs) - 1, 2)]
+
+
+def band_index_for_y(py: float) -> int:
+    t = (py - 8.0) / 164.0 * 19.0
+    for idx, (s, e) in enumerate(BAND_RANGES):
+        if t < e or idx == len(BAND_RANGES) - 1:
+            return idx
+    return len(BAND_RANGES) - 1
+
+
+def png_chunk(tag: bytes, data: bytes) -> bytes:
+    return (
+        struct.pack(">I", len(data))
+        + tag
+        + data
+        + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    )
+
+
+def render_png(frame_hex: str, k_hex: str) -> bytes:
+    frame_polys, k_polys = emblem_parts()
+    frame_bands = shade_bands(frame_hex)
+    k_bands = shade_bands(k_hex)
+    sub_offsets = (0.125, 0.375, 0.625, 0.875)
+    rows: list[bytes] = []
+
+    layers = ((frame_polys, frame_bands), (k_polys, k_bands))
+
+    for y in range(SIZE):
+        row = bytearray(1 + SIZE * 3)
+        row[0] = 0
+        r_sum = [0] * SIZE
+        g_sum = [0] * SIZE
+        b_sum = [0] * SIZE
+
+        for polys, bands in layers:
+            for oy in sub_offsets:
+                spans = scanline_intervals(y + oy, polys)
+                if not spans:
+                    continue
+                cr, cg, cb = bands[band_index_for_y(y + oy)]
+                for x0, x1 in spans:
+                    ix_start = max(0, int(math.floor(x0)))
+                    ix_end = min(SIZE - 1, int(math.floor(x1)))
+                    for x in range(ix_start, ix_end + 1):
+                        if x >= x0 and x + 1 <= x1:
+                            hits = 4
+                        else:
+                            hits = 0
+                            for ox in sub_offsets:
+                                px = x + ox
+                                if x0 <= px < x1:
+                                    hits += 1
+                        if hits:
+                            r_sum[x] += cr * hits
+                            g_sum[x] += cg * hits
+                            b_sum[x] += cb * hits
+
+        for x in range(SIZE):
+            off = 1 + x * 3
+            row[off] = min(255, (r_sum[x] + 8) >> 4)
+            row[off + 1] = min(255, (g_sum[x] + 8) >> 4)
+            row[off + 2] = min(255, (b_sum[x] + 8) >> 4)
+        rows.append(bytes(row))
+
+    ihdr = struct.pack(">IIBBBBB", SIZE, SIZE, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + png_chunk(b"IHDR", ihdr)
+        + png_chunk(b"IDAT", zlib.compress(b"".join(rows), 9))
+        + png_chunk(b"IEND", b"")
+    )
+
+
+def publish_atomic(dest: str, data: bytes) -> None:
+    parent = os.path.dirname(os.path.abspath(dest))
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".shutdown.", dir=parent)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, dest)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+def main() -> int:
+    if len(sys.argv) > 4:
+        print("Usage: k-os-splash-icon [frame-hex] [k-hex] [output-path]", file=sys.stderr)
+        return 1
+
+    frame_hex = (sys.argv[1] if len(sys.argv) >= 2 else DEFAULT_FRAME_HEX).lstrip("#").lower()
+    k_hex = (sys.argv[2] if len(sys.argv) >= 3 else DEFAULT_K_HEX).lstrip("#").lower()
+    dest = sys.argv[3] if len(sys.argv) == 4 else DEFAULT_DEST
+
+    for label, val in (("frame", frame_hex), ("k", k_hex)):
+        if not re.fullmatch(r"[0-9a-f]{6}", val):
+            print(f"k-os-splash-icon: expected six hex digits for {label}, got '{val}'", file=sys.stderr)
+            return 1
+
+    publish_atomic(dest, render_png(frame_hex, k_hex))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
