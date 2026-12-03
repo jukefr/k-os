@@ -7,7 +7,9 @@ Full K-OS rebranding kit and custom Dracula purple-and-green theme for Omarchy L
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-bd93f9?style=flat-square)](https://github.com/jukefr/k-os/blob/main/LICENSE)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/cmoswipe)
 
-![K-OS wordmark and emblem in Dracula purple and green](assets/brand-banner.png)
+<p align="center">
+  <img src="assets/k-os-logo.gif" alt="K-OS emblem with diagonal sheen animation" width="240" height="240" />
+</p>
 
 ![K-OS Dracula Omarchy theme desktop preview](assets/theme-ultrawide.png)
 

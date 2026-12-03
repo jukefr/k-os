@@ -12,7 +12,7 @@ Outputs:
   assets/icon.svg                - Dracula Purple-frame / Green-K emblem (512x512)
   assets/k-os.png                - 300x300 system distributor icon (RGBA)
   assets/k-os-icon.svg.tpl       - Themeable Arcade-style icon template
-  assets/brand-banner.png        - Visual preview banner for README
+  assets/k-os-logo.gif           - Square animated K-OS emblem with diagonal sheen
   assets/theme-ultrawide.png     - Desktop theme preview screenshot for README
   splash/Logo.qml                - Quickshell Dracula boot/login/startup logo
   branding/screensaver.txt       - Terminal block-art K-OS wordmark
@@ -422,35 +422,190 @@ def write_png_assets() -> None:
     )
     tmp_icon_180.unlink(missing_ok=True)
 
-    # README visual preview banner: dead-centered mathematically (148px ink height for both)
-    tmp_em = assets_dir / ".preview-em.png"
-    tmp_wm = assets_dir / ".preview-wm.png"
-    subprocess.run(
-        ["rsvg-convert", "-w", "169", "-h", "169", "-o", str(tmp_em), str(assets_dir / "icon.svg")],
-        check=True,
-    )
-    subprocess.run(
-        ["rsvg-convert", "-w", "722", "-h", "169", "-o", str(tmp_wm), str(assets_dir / "logo.svg")],
-        check=True,
-    )
-    subprocess.run(
-        [
-            "magick",
-            "-size", "1200x360",
-            f"xc:{DRACULA_DARK_BG}",
-            str(tmp_em), "-geometry", "+165+96", "-composite",
-            str(tmp_wm), "-geometry", "+347+96", "-composite",
-            str(assets_dir / "brand-banner.png"),
-        ],
-        check=True,
-    )
-    tmp_em.unlink(missing_ok=True)
-    tmp_wm.unlink(missing_ok=True)
+    # Square animated K-OS emblem GIF with Omarchy-style 45-degree diagonal sheen
+    write_logo_gif(assets_dir / "k-os-logo.gif")
 
     # Desktop theme preview banner (if theme wallpaper exists)
     bg_src = ROOT / "theme/k-os-dracula/backgrounds/1-aurora-peak.jpg"
     if bg_src.exists():
         write_theme_preview(bg_src, assets_dir / "theme-ultrawide.png")
+
+
+def write_logo_gif(out_gif: Path) -> None:
+    """Render a 320x320 square animated GIF of the K-OS emblem with a 45-degree
+    specular sheen sweep matching Omarchy's About animation."""
+    em_frame, em_k = build_emblem_parts()
+    size = 320
+    # Map 512x512 (active 32..480 = 448) into 36..284 (248x248 centered in 320x320)
+    scale = 248.0 / 448.0
+    offset = 36.0
+
+    def tx_polys(polys: list[Polygon]) -> list[Polygon]:
+        return [[(offset + (x - 32.0) * scale, offset + (y - 32.0) * scale) for x, y in p] for p in polys]
+
+    frame_polys = tx_polys(em_frame)
+    k_polys = tx_polys(em_k)
+
+    # Pre-rasterize coverage masks (0..16 from 4x4 supersampling) once for speed
+    def scanline_intervals(y: float, polys: list[Polygon]) -> list[tuple[float, float]]:
+        xs: list[float] = []
+        for pts in polys:
+            n = len(pts)
+            for i in range(n):
+                x1, y1 = pts[i]
+                x2, y2 = pts[(i + 1) % n]
+                if (y1 > y) != (y2 > y):
+                    xs.append(x1 + (y - y1) * (x2 - x1) / (y2 - y1))
+        xs.sort()
+        return [(xs[i], xs[i + 1]) for i in range(0, len(xs) - 1, 2)]
+
+    def build_mask(polys: list[Polygon]) -> list[bytearray]:
+        sub = (0.125, 0.375, 0.625, 0.875)
+        mask = [bytearray(size) for _ in range(size)]
+        for y in range(size):
+            row = mask[y]
+            for oy in sub:
+                for x0, x1 in scanline_intervals(y + oy, polys):
+                    ix0 = max(0, int(math.floor(x0)))
+                    ix1 = min(size - 1, int(math.floor(x1)))
+                    for x in range(ix0, ix1 + 1):
+                        if x >= x0 and x + 1 <= x1:
+                            row[x] += 4
+                        else:
+                            hits = 0
+                            for ox in sub:
+                                if x0 <= x + ox < x1:
+                                    hits += 1
+                            row[x] += hits
+        return mask
+
+    m_frame = build_mask(frame_polys)
+    m_k = build_mask(k_polys)
+
+    # Background #191a24 (Dracula deep dark), frame #bd93f9, K #50fa7b
+    bg_r, bg_g, bg_b = 0x19, 0x1A, 0x24
+    fr_r, fr_g, fr_b = 0xBD, 0x93, 0xF9
+    kr_r, kr_g, kr_b = 0x50, 0xFA, 0x7B
+
+    # Precompute base RGB image and active pixel list (only lit pixels ever change!)
+    base_rgb = bytearray(size * size * 3)
+    lit_pixels: list[tuple[int, int, int, int, int, int, int]] = []
+    # Each entry: (idx3, diag = x + y, cov_total, base_r, base_g, base_b, is_k)
+    for y in range(size):
+        rf = m_frame[y]
+        rk = m_k[y]
+        for x in range(size):
+            idx = (y * size + x) * 3
+            cf = rf[x]
+            ck = rk[x]
+            if cf == 0 and ck == 0:
+                base_rgb[idx] = bg_r
+                base_rgb[idx + 1] = bg_g
+                base_rgb[idx + 2] = bg_b
+            else:
+                cov = min(16, cf + ck)
+                inv = 16 - cov
+                r0 = (fr_r * cf + kr_r * ck + bg_r * inv + 8) >> 4
+                g0 = (fr_g * cf + kr_g * ck + bg_g * inv + 8) >> 4
+                b0 = (fr_b * cf + kr_b * ck + bg_b * inv + 8) >> 4
+                base_rgb[idx] = r0
+                base_rgb[idx + 1] = g0
+                base_rgb[idx + 2] = b0
+                lit_pixels.append((idx, x + y, cov, r0, g0, b0))
+
+    # Diagonal coordinate d = x + y spans 72..568 across the emblem (0..640 full canvas)
+    band_half = 42.0
+    sweep_steps = 36
+    d_start = 20.0
+    d_end = 620.0
+
+    tmp_dir = ROOT / "assets/.gif-frames"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    frame_paths: list[Path] = []
+
+    try:
+        # Frame 0: resting still frame (will get 1.8s delay)
+        p0 = tmp_dir / "frame_000.ppm"
+        header = f"P6\n{size} {size}\n255\n".encode("ascii")
+        p0.write_bytes(header + bytes(base_rgb))
+        frame_paths.append(p0)
+
+        # Sweep frames: crisp 45-degree specular glint sweeping top-left -> bottom-right
+        for s_i in range(sweep_steps):
+            center = d_start + (d_end - d_start) * s_i / (sweep_steps - 1)
+            buf = bytearray(base_rgb)
+            for idx, diag, cov, r0, g0, b0 in lit_pixels:
+                dist = abs(diag - center)
+                if dist < band_half:
+                    # Smooth raised-cosine specular profile, weighted by pixel coverage
+                    w = 0.5 * (1.0 + math.cos(math.pi * dist / band_half))
+                    w = (w ** 1.35) * 0.92 * (cov / 16.0)
+                    buf[idx] = min(255, int(r0 + (255 - r0) * w + 0.5))
+                    buf[idx + 1] = min(255, int(g0 + (255 - g0) * w + 0.5))
+                    buf[idx + 2] = min(255, int(b0 + (255 - b0) * w + 0.5))
+            fp = tmp_dir / f"frame_{s_i + 1:03d}.ppm"
+            fp.write_bytes(header + bytes(buf))
+            frame_paths.append(fp)
+
+        # Build an exact Dracula palette (<=256 colors) so #191a24, #bd93f9,
+        # #50fa7b, and smooth sheen/AA steps never tint-shift during quantization.
+        pal_colors: list[tuple[int, int, int]] = [(bg_r, bg_g, bg_b), (255, 255, 255)]
+        for sr, sg, sb in ((fr_r, fr_g, fr_b), (kr_r, kr_g, kr_b)):
+            # AA steps from background to solid logo color (skip i=1..2 so #191a24 stays exact)
+            for i in range(3, 17):
+                t = i / 16.0
+                pal_colors.append((
+                    round(bg_r + (sr - bg_r) * t),
+                    round(bg_g + (sg - bg_g) * t),
+                    round(bg_b + (sb - bg_b) * t),
+                ))
+            # 32 specular sheen steps from solid logo color to pure white
+            for i in range(1, 33):
+                t = i / 32.0
+                pal_colors.append((
+                    round(sr + (255 - sr) * t),
+                    round(sg + (255 - sg) * t),
+                    round(sb + (255 - sb) * t),
+                ))
+            # 32 AA+sheen mid-edge blends against background
+            for cov_i in (4, 8, 12):
+                ct = cov_i / 16.0
+                er = bg_r + (sr - bg_r) * ct
+                eg = bg_g + (sg - bg_g) * ct
+                eb = bg_b + (sb - bg_b) * ct
+                for sh_i in (1, 2, 3, 4, 5, 6, 7):
+                    wt = (sh_i / 8.0) * 0.92 * ct
+                    pal_colors.append((
+                        min(255, round(er + (255 - er) * wt)),
+                        min(255, round(eg + (255 - eg) * wt)),
+                        min(255, round(eb + (255 - eb) * wt)),
+                    ))
+        pal_path = tmp_dir / "palette.ppm"
+        pal_bytes = bytearray()
+        for r, g, b in pal_colors[:256]:
+            pal_bytes.extend((r, g, b))
+        pal_path.write_bytes(f"P6\n{min(256, len(pal_colors))} 1\n255\n".encode("ascii") + bytes(pal_bytes))
+        frame_paths.append(pal_path)
+
+        # Assemble optimized looping GIF via ImageMagick:
+        # Frame 0 rests 180cs (1.8s), sweep frames play at 3cs (33fps -> ~1.08s sweep).
+        cmd = [
+            "magick",
+            "-loop", "0",
+            "-dispose", "none",
+            "-delay", "180", str(frame_paths[0]),
+            "-delay", "3",
+        ]
+        cmd.extend(str(p) for p in frame_paths[1:-1])
+        cmd.extend(["-treedepth", "8", "+dither", "-remap", str(pal_path), "-layers", "Optimize", str(out_gif)])
+        subprocess.run(cmd, check=True)
+    finally:
+        for p in frame_paths:
+            p.unlink(missing_ok=True)
+        try:
+            tmp_dir.rmdir()
+        except OSError:
+            pass
 
 
 def write_theme_preview(bg_src: Path, out_png: Path) -> None:
