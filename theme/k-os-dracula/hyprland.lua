@@ -35,9 +35,13 @@ o.window(".*", { opacity = "0.96 override 0.93 override 1.0 override" })
 o.transparent_window({ tag = "terminal" }, "0.95 override 0.91 override 1.0 override")
 
 -- Keep browsers, Chromium web apps, media players/viewers, and games completely solid.
-local solid = { opacity = "1.0 override 1.0 override 1.0 override" }
-o.window({ tag = "chromium-based-browser" }, solid)
-o.window({ tag = "firefox-based-browser" }, solid)
-o.window(o.chromium_browsers, solid)
-o.window("^(chrome-.*|chromium-.*|brave-.*|org\\.ladybird\\.Ladybird|mpv|vlc|imv|omaview|com\\.obsproject\\.Studio|gimp.*|krita|blender|steam)$", solid)
-o.window({ tag = "game" }, solid)
+-- NOTE: o.window mutates its rules table in place, so each rule needs a fresh table.
+local function make_solid(match)
+  o.window(match, { opacity = "1.0 override 1.0 override 1.0 override", opaque = true })
+end
+
+make_solid({ tag = "chromium-based-browser" })
+make_solid({ tag = "firefox-based-browser" })
+make_solid(o.chromium_browsers)
+make_solid("^(chrome-.*|chromium-.*|brave-.*|org\\.ladybird\\.Ladybird|mpv|vlc|imv|omaview|com\\.obsproject\\.Studio|gimp.*|krita|blender|steam)$")
+make_solid({ tag = "game" })
