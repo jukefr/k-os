@@ -166,11 +166,28 @@ PY
 
   # 6. User PATH precedence for K-OS startup cover and terminal logo wrappers
   #    (beats /usr/share/omarchy/bin without shadowing any unrelated binaries).
-  install -d -m 0755 "$HOME/.local/share/k-os/bin" "$HOME/.config/uwsm/env.d"
+  #    Omarchy's default/hypr/envs.lua also prepends $OMARCHY_PATH/bin via hl.env(),
+  #    so install ~/.config/hypr/k-os.lua and require it after Omarchy's defaults.
+  install -d -m 0755 "$HOME/.local/share/k-os/bin" "$HOME/.config/uwsm/env.d" "$HOME/.config/hypr"
   ln -sfn /usr/local/bin/omarchy-launch-shell "$HOME/.local/share/k-os/bin/omarchy-launch-shell"
   ln -sfn /usr/local/bin/omarchy-show-logo "$HOME/.local/share/k-os/bin/omarchy-show-logo"
   printf '%s\n' 'export PATH="$HOME/.local/share/k-os/bin:$PATH"' >"$HOME/.config/uwsm/env.d/99-k-os"
   chmod 0644 "$HOME/.config/uwsm/env.d/99-k-os"
+  if [[ -f "$SRC_DIR/config/hypr-k-os.lua" ]]; then
+    install -m 0644 "$SRC_DIR/config/hypr-k-os.lua" "$HOME/.config/hypr/k-os.lua"
+    local hypr_conf="$HOME/.config/hypr/hyprland.lua"
+    if [[ -f $hypr_conf ]] && ! grep -q 'hypr\.k-os' "$hypr_conf"; then
+      python3 - "$hypr_conf" <<'PY'
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+sep = "\n\n" if text.strip() else ""
+path.write_text(text.rstrip("\n") + sep + '-- K-OS branding override\npcall(require, "hypr.k-os")\n', encoding="utf-8")
+PY
+    fi
+  fi
 
   echo "    User branding applied."
 }
@@ -195,7 +212,34 @@ uninstall_user() {
   rm -f "$HOME/.config/omarchy/hooks/theme-set.d/99-k-os-splash"
   rm -f "$HOME/.config/omarchy/hooks/post-update.d/99-k-os-branding"
   rm -f "$HOME/.config/uwsm/env.d/99-k-os"
+  rm -f "$HOME/.config/hypr/k-os.lua"
   rm -rf "$HOME/.local/share/k-os"
+
+  local hypr_conf="$HOME/.config/hypr/hyprland.lua"
+  if [[ -f $hypr_conf ]]; then
+    python3 - "$hypr_conf" <<'PY'
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+lines = path.read_text(encoding="utf-8").splitlines()
+out = []
+i = 0
+while i < len(lines):
+    s = lines[i].strip()
+    if s == "-- K-OS branding override" and i + 1 < len(lines) and "hypr.k-os" in lines[i + 1]:
+        if out and out[-1].strip() == "":
+            out.pop()
+        i += 2
+        continue
+    if s == 'pcall(require, "hypr.k-os")':
+        i += 1
+        continue
+    out.append(lines[i])
+    i += 1
+path.write_text("\n".join(out) + "\n", encoding="utf-8")
+PY
+  fi
 
   # Remove only our K-OS override lines from omarchy-menu.jsonc
   local menu_ext="$HOME/.config/omarchy/extensions/omarchy-menu.jsonc"
@@ -596,7 +640,7 @@ show_status() {
   check "Limine drop-in"    'grep -q "^TARGET_OS_NAME=\"K-OS\"" /etc/limine-entry-tool.d/zz-k-os.conf 2>/dev/null' "/etc/limine-entry-tool.d/zz-k-os.conf"
   check "Initcpio splash"   '[[ -x /etc/initcpio/install/k-os-splash && -f /etc/mkinitcpio.conf.d/zz-k-os-splash.conf ]]' "/etc/initcpio/install/k-os-splash"
   check "Login greeter"     'grep -q "/usr/local/libexec/k-os-greeter" /etc/greetd/config.toml 2>/dev/null' "/etc/greetd/config.toml"
-  check "Startup cover"     '[[ -x /usr/local/bin/omarchy-launch-shell && -f /usr/local/share/k-os/shell/startup-cover.qml && -f "$HOME/.config/uwsm/env.d/99-k-os" ]]' "/usr/local/bin/omarchy-launch-shell + uwsm env.d"
+  check "Startup cover"     '[[ -x /usr/local/bin/omarchy-launch-shell && -f /usr/local/share/k-os/shell/startup-cover.qml && -f "$HOME/.config/uwsm/env.d/99-k-os" && -f "$HOME/.config/hypr/k-os.lua" ]] && grep -q "hypr\\.k-os" "$HOME/.config/hypr/hyprland.lua" 2>/dev/null' "/usr/local/bin/omarchy-launch-shell + uwsm + hypr/k-os.lua"
   check "Plymouth theme"    'grep -q "^Theme=k-os$" /etc/plymouth/plymouthd.conf 2>/dev/null' "$(grep '^Theme=' /etc/plymouth/plymouthd.conf 2>/dev/null || true)"
   check "Shutdown icon"     '[[ -x /usr/local/bin/k-os-splash-icon && -f /var/lib/omarchy/login/shutdown.png ]]' "/var/lib/omarchy/login/shutdown.png"
   check "Fastfetch / About" 'grep -q "K-OS \$version" /etc/fastfetch/config.jsonc 2>/dev/null' "/etc/fastfetch/config.jsonc"
