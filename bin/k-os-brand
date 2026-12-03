@@ -71,6 +71,7 @@ apply_user() {
         install -m 0644 "$SRC_DIR/theme/k-os-dracula/$f" "$HOME/.config/omarchy/themes/k-os-dracula/$f"
       fi
     done
+    rm -f "$HOME/.config/omarchy/themes/k-os-dracula/backgrounds"/*
     for bg in "$SRC_DIR/theme/k-os-dracula/backgrounds"/*; do
       [[ -f $bg ]] || continue
       install -m 0644 "$bg" "$HOME/.config/omarchy/themes/k-os-dracula/backgrounds/$(basename "$bg")"
