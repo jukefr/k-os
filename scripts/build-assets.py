@@ -12,7 +12,7 @@ Outputs:
   assets/icon.svg                - Dracula Purple-frame / Green-K emblem (512x512)
   assets/k-os.png                - 300x300 system distributor icon (RGBA)
   assets/k-os-icon.svg.tpl       - Themeable Arcade-style icon template
-  assets/k-os-ascii.gif          - Square animated ASCII K-OS emblem with diagonal sheen
+  assets/k-os-emblem.gif         - Transparent square animated ASCII K-OS emblem
   assets/theme-ultrawide.png     - Desktop theme preview screenshot for README
   splash/Logo.qml                - Quickshell Dracula boot/login/startup logo
   branding/screensaver.txt       - Terminal block-art K-OS wordmark
@@ -422,8 +422,8 @@ def write_png_assets() -> None:
     )
     tmp_icon_180.unlink(missing_ok=True)
 
-    # Square animated pure-ASCII K-OS emblem GIF with Omarchy-style diagonal sheen
-    write_logo_gif(assets_dir / "k-os-ascii.gif")
+    # Transparent 2x Retina square animated pure-ASCII K-OS emblem GIF
+    write_logo_gif(assets_dir / "k-os-emblem.gif")
 
     # Desktop theme preview banner (if theme wallpaper exists)
     bg_src = ROOT / "theme/k-os-dracula/backgrounds/1-aurora-peak.jpg"
@@ -458,13 +458,13 @@ ASCII_EMBLEM = [
 
 
 def write_logo_gif(out_gif: Path) -> None:
-    """Render a 360x360 square animated pure-ASCII K-OS emblem GIF with the
-    Omarchy About-style 45-degree diagonal sheen sweep."""
-    size = 360
+    """Render a transparent 520x520 (2x Retina) square animated pure-ASCII K-OS
+    emblem GIF with the Omarchy About-style 45-degree diagonal sheen sweep."""
+    size = 520
     rows = len(ASCII_EMBLEM)
     cols = max(len(line) for line in ASCII_EMBLEM)
-    cell_w = 7.6
-    cell_h = 15.6
+    cell_w = 11.4
+    cell_h = 23.4
     ox = (size - cols * cell_w) / 2.0
     oy = (size - rows * cell_h) / 2.0
 
@@ -477,9 +477,10 @@ def write_logo_gif(out_gif: Path) -> None:
     svg_paths: list[Path] = []
 
     def render_ascii_frame(path_png: Path, sheen_center: float | None) -> None:
+        # Transparent background (no <rect>): crisp 2x Retina glyphs with binary
+        # alpha so browser downscaling anti-aliases cleanly on dark or light themes.
         elems = [
             f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 {size} {size}">',
-            f'<rect width="{size}" height="{size}" fill="#191a24"/>',
             '<style>.t { font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace; font-weight: 700; }</style>',
         ]
         for r, line in enumerate(ASCII_EMBLEM):
@@ -491,7 +492,6 @@ def write_logo_gif(out_gif: Path) -> None:
                 k = is_k_cell(r, c)
                 color = "#50fa7b" if k else "#bd93f9"
                 if sheen_center is not None:
-                    # Exact Omarchy SHEEN_SLANT=2 (45-deg on 1:2 monospace cells)
                     dist = abs((c + r * 2) - sheen_center)
                     if dist <= 2.3:
                         color = "#ffffff"
@@ -499,7 +499,7 @@ def write_logo_gif(out_gif: Path) -> None:
                         color = "#a4ffbe" if k else "#e2ccff"
                 esc = ch.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
                 elems.append(
-                    f'<text x="{x:.1f}" y="{y:.1f}" class="t" font-size="13" fill="{color}">{esc}</text>'
+                    f'<text x="{x:.1f}" y="{y:.1f}" class="t" font-size="19.5" fill="{color}">{esc}</text>'
                 )
         elems.append("</svg>")
         svg_p = path_png.with_suffix(".svg")
@@ -516,7 +516,6 @@ def write_logo_gif(out_gif: Path) -> None:
         render_ascii_frame(p0, None)
         frame_paths.append(p0)
 
-        # Diagonal sheen sweep: c + 2*r spans 6..78 -> sweep 0..84 in 36 crisp steps
         sweep_steps = 36
         for i in range(sweep_steps):
             center = -2.0 + 88.0 * i / (sweep_steps - 1)
@@ -524,42 +523,22 @@ def write_logo_gif(out_gif: Path) -> None:
             render_ascii_frame(fp, center)
             frame_paths.append(fp)
 
-        # Exact Dracula palette for crisp, zero-tint-shift GIF encoding
-        bg_r, bg_g, bg_b = 0x19, 0x1A, 0x24
-        anchors = (
-            (0xBD, 0x93, 0xF9),  # Dracula Purple
-            (0x50, 0xFA, 0x7B),  # Dracula Green
-            (0xE2, 0xCC, 0xFF),  # Soft highlight purple
-            (0xA4, 0xFF, 0xBE),  # Soft highlight green
-            (0xFF, 0xFF, 0xFF),  # Pure white glint
-        )
-        pal_colors: list[tuple[int, int, int]] = [(bg_r, bg_g, bg_b)]
-        for sr, sg, sb in anchors:
-            for step in range(3, 17):
-                t = step / 16.0
-                pal_colors.append((
-                    round(bg_r + (sr - bg_r) * t),
-                    round(bg_g + (sg - bg_g) * t),
-                    round(bg_b + (sb - bg_b) * t),
-                ))
-        pal_path = tmp_dir / "palette.ppm"
-        pal_bytes = bytearray()
-        for r, g, b in pal_colors[:256]:
-            pal_bytes.extend((r, g, b))
-        pal_path.write_bytes(
-            f"P6\n{min(256, len(pal_colors))} 1\n255\n".encode("ascii") + bytes(pal_bytes)
-        )
-        svg_paths.append(pal_path)
-
+        # Clean binary alpha at 42% so every opaque pixel keeps its pure un-matted
+        # Dracula RGB color with zero dark halo on dark or light backgrounds.
         cmd = [
             "magick",
             "-loop", "0",
-            "-dispose", "none",
+            "-dispose", "None",
             "-delay", "180", str(frame_paths[0]),
             "-delay", "3",
         ]
         cmd.extend(str(p) for p in frame_paths[1:])
-        cmd.extend(["-treedepth", "8", "+dither", "-remap", str(pal_path), "-layers", "Optimize", str(out_gif)])
+        cmd.extend([
+            "-channel", "A", "-threshold", "42%", "+channel",
+            "+dither", "-colors", "16",
+            "-layers", "Optimize",
+            str(out_gif),
+        ])
         subprocess.run(cmd, check=True)
     finally:
         for p in frame_paths + svg_paths:
