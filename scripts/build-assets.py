@@ -476,7 +476,6 @@ def write_theme_preview(bg_src: Path, out_png: Path) -> None:
         subprocess.run(
             [
                 "magick", str(bg_1280),
-                "(", str(bg_blur), "-crop", "1280x30+0+0", "+repage", ")", "-geometry", "+0+0", "-composite",
                 "(", str(bg_blur), "-crop", "780x620+40+56", "+repage", ")", "-geometry", "+40+56", "-composite",
                 "(", str(bg_blur), "-crop", "398x620+842+56", "+repage", ")", "-geometry", "+842+56", "-composite",
                 str(frosted),
@@ -497,8 +496,7 @@ def write_theme_preview(bg_src: Path, out_png: Path) -> None:
     </style>
   </defs>
 
-  <!-- Translucent Top Bar (#21222c @ 0.72 alpha, height 30) -->
-  <rect x="0" y="0" width="1280" height="30" fill="#21222c" fill-opacity="0.72"/>
+  <!-- Completely transparent Top Bar (0.0 alpha, height 30) -->
   <rect x="12" y="5" width="22" height="20" rx="2" fill="#bd93f9"/>
   <text x="23" y="20" class="mono" font-size="13" font-weight="700" fill="#21222c" text-anchor="middle">1</text>
   <text x="50" y="20" class="mono" font-size="13" fill="#f8f8f2" text-anchor="middle">2</text>
@@ -516,8 +514,8 @@ def write_theme_preview(bg_src: Path, out_png: Path) -> None:
   <text x="1116" y="20" class="mono" font-size="12.5" fill="#f8f8f2">VOL 72%</text>
   <text x="1192" y="20" class="mono" font-size="12.5" fill="#50fa7b">BAT 100%</text>
 
-  <!-- Active Left Window (Terminal, 0.86 opacity, 45deg purple->green border) -->
-  <rect x="40" y="56" width="780" height="620" fill="#282a36" fill-opacity="0.86" stroke="url(#activeBorder)" stroke-width="2.5"/>
+  <!-- Active Left Window (Terminal, 0.95 opacity, 45deg purple->green border) -->
+  <rect x="40" y="56" width="780" height="620" fill="#282a36" fill-opacity="0.95" stroke="url(#activeBorder)" stroke-width="2.5"/>
 
   <!-- Prompt 1 -->
   <text x="72"  y="106" class="mono" font-size="16" font-weight="700" fill="#bd93f9">~/Projects/dotfiles/k-os</text>
@@ -590,10 +588,10 @@ def write_theme_preview(bg_src: Path, out_png: Path) -> None:
   <text x="412" y="634" class="mono" font-size="14" fill="#7884b4">surface</text>
   <rect x="484" y="617" width="84" height="24" rx="2" fill="#343746" stroke="#44475a" stroke-width="1"/>
 
-  <!-- Inactive Right Window (0.82 opacity, subtle #44475a border) -->
-  <rect x="842" y="56" width="398" height="620" fill="#282a36" fill-opacity="0.82" stroke="#44475a" stroke-width="2"/>
+  <!-- Inactive Right Window (0.93 opacity, subtle #44475a border) -->
+  <rect x="842" y="56" width="398" height="620" fill="#282a36" fill-opacity="0.93" stroke="#44475a" stroke-width="2"/>
 
-  <text x="872" y="106" class="mono" font-size="14" fill="#7884b4">unfocused window (0.84 opacity)</text>
+  <text x="872" y="106" class="mono" font-size="14" fill="#7884b4">unfocused window (0.93 opacity)</text>
   <text x="872" y="136" class="mono" font-size="15" fill="#7884b4">muted / comment text</text>
   <text x="872" y="166" class="mono" font-size="15" fill="#f8f8f2">foreground text (#f8f8f2)</text>
   <text x="872" y="196" class="mono" font-size="15" fill="#e6e6de">light foreground (#e6e6de)</text>
@@ -626,19 +624,19 @@ def write_theme_preview(bg_src: Path, out_png: Path) -> None:
   <text x="872" y="454" class="mono" font-size="14" fill="#50fa7b">transparency &amp; blur</text>
   <text x="872" y="486" class="mono" font-size="14" fill="#7884b4">top bar</text>
   <text x="972" y="486" class="mono" font-size="14" fill="#7884b4">:</text>
-  <text x="992" y="486" class="mono" font-size="14" fill="#f8f8f2">0.72 alpha + blur</text>
+  <text x="992" y="486" class="mono" font-size="14" fill="#f8f8f2">0.00 transparent</text>
 
   <text x="872" y="512" class="mono" font-size="14" fill="#7884b4">windows</text>
   <text x="972" y="512" class="mono" font-size="14" fill="#7884b4">:</text>
-  <text x="992" y="512" class="mono" font-size="14" fill="#f8f8f2">0.90 / 0.84 opacity</text>
+  <text x="992" y="512" class="mono" font-size="14" fill="#f8f8f2">0.96 / 0.93 opacity</text>
 
   <text x="872" y="538" class="mono" font-size="14" fill="#7884b4">terminals</text>
   <text x="972" y="538" class="mono" font-size="14" fill="#7884b4">:</text>
-  <text x="992" y="538" class="mono" font-size="14" fill="#f8f8f2">0.86 / 0.80 opacity</text>
+  <text x="992" y="538" class="mono" font-size="14" fill="#f8f8f2">0.95 / 0.91 opacity</text>
 
-  <text x="872" y="564" class="mono" font-size="14" fill="#7884b4">fullscreen</text>
+  <text x="872" y="564" class="mono" font-size="14" fill="#7884b4">browsers</text>
   <text x="972" y="564" class="mono" font-size="14" fill="#7884b4">:</text>
-  <text x="992" y="564" class="mono" font-size="14" fill="#f8f8f2">1.00 opaque</text>
+  <text x="992" y="564" class="mono" font-size="14" fill="#f8f8f2">1.00 solid opaque</text>
 </svg>
 """,
             encoding="utf-8",

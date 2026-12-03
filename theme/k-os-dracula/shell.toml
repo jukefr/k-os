@@ -1,8 +1,8 @@
-# K-OS Dracula shell surfaces with translucent bar and frosted popups.
+# K-OS Dracula shell surfaces with fully transparent top bar and frosted popups.
 
 [bar]
 background       = "#21222c"
-background-alpha = 0.72
+background-alpha = 0.0
 text             = "#f8f8f2"
 active           = "#ff5555"
 scale-with-font  = true

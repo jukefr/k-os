@@ -1,6 +1,6 @@
 -- K-OS Dracula Hyprland overrides: Dracula purple-to-green active borders,
--- frosted background blur, translucent top bar/shell layers, and moderately
--- transparent windows (staying opaque in fullscreen and games).
+-- completely transparent top bar (no bar blur), subtle frosted blur behind
+-- popups and almost-solid windows, and fully opaque browsers/media/games.
 
 local active_border_color = { colors = { "rgba(bd93f9ee)", "rgba(50fa7bee)" }, angle = 45 }
 local inactive_border_color = "rgba(44475aaa)"
@@ -21,16 +21,23 @@ hl.config({
   },
 })
 
--- Frosted glass blur behind translucent windows and shell surfaces.
+-- Subtle blur behind slightly translucent windows and shell popups (bar stays clear).
 require("default.hypr.glass")()
 
 hl.layer_rule({
-  match = { namespace = "^(omarchy-bar|omarchy-menu|omarchy-notifications|omarchy-osd|omarchy-polkit|omarchy-reminders|omarchy-clipboard|omarchy-emojis|omarchy-image-selector|omarchy-keyboard-panel|omarchy-network-qr)$" },
+  match = { namespace = "^(omarchy-menu|omarchy-notifications|omarchy-osd|omarchy-polkit|omarchy-reminders|omarchy-clipboard|omarchy-emojis|omarchy-image-selector|omarchy-keyboard-panel|omarchy-network-qr)$" },
   blur = true,
   ignore_alpha = 0.2,
 })
 
--- Moderately transparent windows (active / inactive / fullscreen).
-o.window(".*", { opacity = "0.90 override 0.84 override 1.0 override" })
-o.transparent_window({ tag = "terminal" }, "0.86 override 0.80 override 1.0 override")
-o.window({ tag = "game" }, { opacity = "1.0 override 1.0 override 1.0 override" })
+-- Almost solid windows with subtle transparency (active / inactive / fullscreen).
+o.window(".*", { opacity = "0.96 override 0.93 override 1.0 override" })
+o.transparent_window({ tag = "terminal" }, "0.95 override 0.91 override 1.0 override")
+
+-- Keep browsers, Chromium web apps, media players/viewers, and games completely solid.
+local solid = { opacity = "1.0 override 1.0 override 1.0 override" }
+o.window({ tag = "chromium-based-browser" }, solid)
+o.window({ tag = "firefox-based-browser" }, solid)
+o.window(o.chromium_browsers, solid)
+o.window("^(chrome-.*|chromium-.*|brave-.*|org\\.ladybird\\.Ladybird|mpv|vlc|imv|omaview|com\\.obsproject\\.Studio|gimp.*|krita|blender|steam)$", solid)
+o.window({ tag = "game" }, solid)
