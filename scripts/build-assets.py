@@ -12,7 +12,7 @@ Outputs:
   assets/icon.svg                - Dracula Purple-frame / Green-K emblem (512x512)
   assets/k-os.png                - 300x300 system distributor icon (RGBA)
   assets/k-os-icon.svg.tpl       - Themeable Arcade-style icon template
-  assets/k-os-emblem.gif         - Transparent square animated ASCII K-OS emblem
+  assets/k-os-ascii-emblem.gif   - Transparent square animated ASCII K-OS emblem
   assets/theme-ultrawide.png     - Desktop theme preview screenshot for README
   splash/Logo.qml                - Quickshell Dracula boot/login/startup logo
   branding/screensaver.txt       - Terminal block-art K-OS wordmark
@@ -423,7 +423,7 @@ def write_png_assets() -> None:
     tmp_icon_180.unlink(missing_ok=True)
 
     # Transparent 2x Retina square animated pure-ASCII K-OS emblem GIF
-    write_logo_gif(assets_dir / "k-os-emblem.gif")
+    write_logo_gif(assets_dir / "k-os-ascii-emblem.gif")
 
     # Desktop theme preview banner (if theme wallpaper exists)
     bg_src = ROOT / "theme/k-os-dracula/backgrounds/1-aurora-peak.jpg"
@@ -431,24 +431,27 @@ def write_png_assets() -> None:
         write_theme_preview(bg_src, assets_dir / "theme-ultrawide.png")
 
 
-# Exact 42-column x 20-row pure ASCII K-OS emblem (true 45-deg 2-col/row chamfers,
-# symmetric 4-col side walls, bold # fills, and razor-sharp K monogram inside).
+# Exact 42-column x 20-row pure ASCII K-OS emblem:
+# - True 45-deg 2-col/row chamfers on top-left & bottom-right
+# - Symmetric 4-col side walls (cols 1..6 and 36..41)
+# - Balanced K (cols 10..30, rows 5..14) with generous clearance from every
+#   wall and both diagonal chamfers
 ASCII_EMBLEM = [
     "        +==============================+  ",
     "      //################################\\ ",
     "    //######+======================+#####|",
     "  //######//                        |####|",
     " |######//                          |####|",
-    " |####//     //###|       //#####// |####|",
-    " |####|     //####|      //#####//  |####|",
-    " |####|     |#####|     //#####//   |####|",
-    " |####|     |#####|    //#####//    |####|",
-    " |####|     |#####|   //#####<<     |####|",
-    " |####|     |#####|   \\\\#####<<     |####|",
-    " |####|     |#####|    \\\\#####\\\\    |####|",
-    " |####|     |#####|     \\\\#####\\\\   |####|",
-    " |####|     |#####|      \\\\#####\\\\  |####|",
-    " |####|     |#####|       \\\\#####\\\\ |####|",
+    " |####//   //###|       //####//    |####|",
+    " |####|   //####|      //####//     |####|",
+    " |####|   |#####|     //####//      |####|",
+    " |####|   |#####|    //####//       |####|",
+    " |####|   |#####|   //####<<        |####|",
+    " |####|   |#####|   \\\\####<<        |####|",
+    " |####|   |#####|    \\\\####\\\\       |####|",
+    " |####|   |#####|     \\\\####\\\\      |####|",
+    " |####|   |#####|      \\\\####\\\\     |####|",
+    " |####|   |#####|       \\\\####\\\\    |####|",
     " |####|                           //#####|",
     " |####|                         //######//",
     " |#####+======================+######//   ",
@@ -469,7 +472,7 @@ def write_logo_gif(out_gif: Path) -> None:
     oy = (size - rows * cell_h) / 2.0
 
     def is_k_cell(r: int, c: int) -> bool:
-        return 5 <= r <= 14 and 9 <= c <= 35
+        return 5 <= r <= 14 and 9 <= c <= 32
 
     tmp_dir = ROOT / "assets/.gif-frames"
     tmp_dir.mkdir(parents=True, exist_ok=True)
