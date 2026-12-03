@@ -189,6 +189,13 @@ PY
     fi
   fi
 
+  # 7. Default app icon set (Arcade) when the user has not chosen one yet
+  if [[ ! -s "$HOME/.local/state/omarchy/current/icons.name" ]] \
+    && command -v omarchy-icons-set >/dev/null 2>&1 \
+    && [[ -d "${OMARCHY_PATH:-/usr/share/omarchy}/icons/arcade" || -d "$HOME/.config/omarchy/icons/arcade" ]]; then
+    OMARCHY_PATH="${OMARCHY_PATH:-/usr/share/omarchy}" omarchy icons set arcade
+  fi
+
   echo "    User branding applied."
 }
 
@@ -649,6 +656,7 @@ show_status() {
   check "Icon font U+E900"  '[[ -f "$HOME/.local/share/fonts/omarchy.ttf" ]]' "$HOME/.local/share/fonts/omarchy.ttf"
   check "Menu override"     'grep -qE "\"update\\.omarchy\".*\"action\"" "$HOME/.config/omarchy/extensions/omarchy-menu.jsonc" 2>/dev/null' "$HOME/.config/omarchy/extensions/omarchy-menu.jsonc"
   check "Theme installed"   '[[ -f "$HOME/.config/omarchy/themes/k-os-dracula/colors.toml" ]]' "$(omarchy theme current 2>/dev/null || echo 'unknown')"
+  check "App icon set"      '[[ "$(omarchy icons current --id 2>/dev/null || true)" == "arcade" ]]' "$(omarchy icons current 2>/dev/null || echo 'unknown')"
   check "Pacman hook"       '[[ -f /etc/pacman.d/hooks/89-k-os-branding.hook ]]' "/etc/pacman.d/hooks/89-k-os-branding.hook"
   check "Omarchy hooks"     '[[ -x "$HOME/.config/omarchy/hooks/theme-set.d/99-k-os-splash" && -x "$HOME/.config/omarchy/hooks/post-update.d/99-k-os-branding" ]]' "theme-set.d + post-update.d"
 }

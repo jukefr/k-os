@@ -20,7 +20,7 @@ Every branding surface is installed through `/usr/local`, `/etc` drop-ins, and `
 - OS identity: writes `/etc/os-release` (`NAME="K-OS"`, `PRETTY_NAME="K-OS"`, `ID=k-os`, `ID_LIKE="omarchy arch"`, `LOGO=k-os`), `/etc/lsb-release`, and distributor icons in `/usr/share/icons/hicolor/scalable/apps/k-os.svg` and `/usr/share/pixmaps/k-os.png`.
 - Screensaver, About, and terminal banner: installs the K-OS block wordmark to `~/.config/omarchy/branding/screensaver.txt`, the 54x26 cyber K emblem (compatible with `omarchy-branding-about-animation`) to `~/.config/omarchy/branding/about.txt`, patches `/etc/fastfetch/config.jsonc` to report `K-OS <version>` with a Dracula purple logo, and adds `/usr/local/bin/omarchy-show-logo`.
 - Icon font and menu: installs a user font override at `~/.local/share/fonts/omarchy.ttf` that replaces `U+E900` with the K-OS emblem while keeping all other icon glyphs intact, and overrides the update menu entry in `~/.config/omarchy/extensions/omarchy-menu.jsonc`.
-- K-OS Dracula theme: installs `~/.config/omarchy/themes/k-os-dracula/` with a purple-and-green `colors.toml` (`accent = "#bd93f9"`, `green = "#50fa7b"`, 45-degree purple-to-green Hyprland borders), completely transparent top bar (`shell.toml`), almost-solid windows with subtle transparency (`hyprland.lua`, keeping Chromium/browsers, web apps, media players, games, and fullscreen fully solid), and four native 21:9 ultrawide wallpapers (`3440x1440` to `6720x2880`).
+- K-OS Dracula theme and app icons: installs `~/.config/omarchy/themes/k-os-dracula/` with a purple-and-green `colors.toml` (`accent = "#bd93f9"`, `green = "#50fa7b"`, 45-degree purple-to-green Hyprland borders), completely transparent top bar (`shell.toml`), almost-solid windows with subtle transparency (`hyprland.lua`, keeping Chromium/browsers, web apps, media players, games, and fullscreen fully solid), four native 21:9 ultrawide wallpapers (`3440x1440` to `6720x2880`), and selects the `Arcade` app icon set by default.
 - Update persistence: installs `/etc/pacman.d/hooks/89-k-os-branding.hook` (runs before `91-omarchy-initcpio-rebuild.hook`) and `~/.config/omarchy/hooks/post-update.d/99-k-os-branding`.
 
 ## Requirements
@@ -39,7 +39,7 @@ cd k-os
 ./install.sh
 ```
 
-The installer applies user branding, installs the `K-OS Dracula` theme, runs a single elevated pass for system files and boot image rebuilds (`omarchy-boot-rebuild` and `limine-snapper-sync`), and switches the active theme to `K-OS Dracula`.
+The installer applies user branding, installs the `K-OS Dracula` theme, runs a single elevated pass for system files and boot image rebuilds (`omarchy-boot-rebuild` and `limine-snapper-sync`), switches the active theme to `K-OS Dracula`, and selects the `Arcade` app icon set.
 
 ## Usage
 
