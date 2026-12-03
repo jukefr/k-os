@@ -46,6 +46,7 @@ make_solid(o.chromium_browsers)
 make_solid("^(chrome-.*|chromium-.*|brave-.*|org\\.ladybird\\.Ladybird|mpv|vlc|imv|omaview|com\\.obsproject\\.Studio|gimp.*|krita|blender|steam)$")
 make_solid({ tag = "game" })
 
--- Open Files (folio) and Omawrite floating and centered by default.
-o.window("^folio$", { float = true, center = true, size = { 1100, 700 } })
-o.window("^omawrite$", { float = true, center = true, size = { 1000, 760 } })
+-- Open Files (folio) and Omawrite floating and centered by default,
+-- clamped to the monitor so they fit cleanly on smaller laptop screens (e.g. 1366x768).
+o.window("^folio$", { float = true, center = true, size = { "min(1100,monitor_w*0.80)", "min(700,monitor_h*0.80)" } })
+o.window("^omawrite$", { float = true, center = true, size = { "min(1000,monitor_w*0.76)", "min(760,monitor_h*0.84)" } })
