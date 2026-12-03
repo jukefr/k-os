@@ -12,8 +12,7 @@ Outputs:
   assets/icon.svg                - Dracula Purple-frame / Green-K emblem (512x512)
   assets/k-os.png                - 300x300 system distributor icon (RGBA)
   assets/k-os-icon.svg.tpl       - Themeable Arcade-style icon template
-  assets/k-os-about.gif          - Transparent square animated fastfetch/About emblem
-  assets/theme-ultrawide.png     - Desktop theme preview screenshot for README
+  assets/k-os-preview.gif        - Unified animated desktop & K-OS About preview GIF
   splash/Logo.qml                - Quickshell Dracula boot/login/startup logo
   branding/screensaver.txt       - Terminal block-art K-OS wordmark
   branding/about.txt             - Terminal 54x26 cyber K emblem (sheen-compatible)
@@ -422,44 +421,42 @@ def write_png_assets() -> None:
     )
     tmp_icon_180.unlink(missing_ok=True)
 
-    # Transparent square animated fastfetch/About emblem GIF (exact branding/about.txt)
-    write_logo_gif(assets_dir / "k-os-about.gif")
-
-    # Desktop theme preview banner (if theme wallpaper exists)
+    # Unified animated desktop + K-OS About sheen preview GIF for README
     bg_src = ROOT / "theme/k-os-dracula/backgrounds/1-aurora-peak.jpg"
     if bg_src.exists():
-        write_theme_preview(bg_src, assets_dir / "theme-ultrawide.png")
+        write_hero_preview_gif(bg_src, assets_dir / "k-os-preview.gif")
 
 
-def write_logo_gif(out_gif: Path) -> None:
-    """Render a transparent 520x520 square animated GIF directly from
-    branding/about.txt (the exact fastfetch/About logo) with Omarchy's exact
-    cell-by-cell 45-degree diagonal white sheen sweep."""
+def write_hero_preview_gif(bg_src: Path, out_gif: Path) -> None:
+    """Render a unified 1120x630 animated desktop preview GIF for README:
+    shows the K-OS Dracula theme (21:9 aurora wallpaper, transparent top bar,
+    near-solid frosted windows, purple-to-green 45-deg active border, palette
+    swatches) with the live Omarchy About-style diagonal sheen sweeping across
+    the exact branding/about.txt block-art K-OS emblem inside the terminal."""
     about_path = ROOT / "branding/about.txt"
     if not about_path.exists():
         return
-    lines = about_path.read_text(encoding="utf-8").splitlines()
-    rows = len(lines)
-    cols = max(len(line) for line in lines)
+    about_lines = about_path.read_text(encoding="utf-8").splitlines()
+    a_rows = len(about_lines)
+    a_cols = max(len(ln) for ln in about_lines)
 
-    size = 520
-    cell_w = 9
-    cell_h = 18
-    ox = (size - cols * cell_w) // 2
-    oy = (size - rows * cell_h) // 2
+    w_img, h_img = 1120, 630
+    # Emblem placement inside the active left terminal (exact 5px x 10px cells -> 270x260)
+    cell_w, cell_h = 5, 10
+    em_w, em_h = a_cols * cell_w, a_rows * cell_h  # 270 x 260
+    em_x, em_y = 66, 114
 
     def is_k_cell(r: int, c: int) -> bool:
         return 6 <= r <= 19 and 10 <= c <= 43
 
-    # Pre-collect drawable cell rects: (x, y, w, h, diag_idx, is_k)
     cells: list[tuple[int, int, int, int, int, bool]] = []
-    for r, line in enumerate(lines):
+    for r, line in enumerate(about_lines):
         for c, ch in enumerate(line):
             if ch == " ":
                 continue
-            x = ox + c * cell_w
-            y = oy + r * cell_h
-            diag = c + r * 2  # Exact Omarchy SHEEN_SLANT=2 (45 deg on 1:2 cells)
+            x = c * cell_w
+            y = r * cell_h
+            diag = c + r * 2
             k = is_k_cell(r, c)
             if ch == "█":
                 cells.append((x, y, cell_w, cell_h, diag, k))
@@ -468,258 +465,254 @@ def write_logo_gif(out_gif: Path) -> None:
             elif ch == "▄":
                 cells.append((x, y + cell_h // 2, cell_w, cell_h // 2, diag, k))
 
-    tmp_dir = ROOT / "assets/.gif-frames"
+    tmp_dir = ROOT / "assets/.hero-tmp"
     tmp_dir.mkdir(parents=True, exist_ok=True)
-    frame_paths: list[Path] = []
-    svg_paths: list[Path] = []
-
-    def render_frame(path_png: Path, center: int | None) -> None:
-        elems = [
-            f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 {size} {size}" shape-rendering="crispEdges">',
-        ]
-        for x, y, w, h, diag, k in cells:
-            if center is not None and abs(diag - center) <= 2:
-                color = "#ffffff"
-            else:
-                color = "#50fa7b" if k else "#bd93f9"
-            elems.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{color}"/>')
-        elems.append("</svg>")
-        svg_p = path_png.with_suffix(".svg")
-        svg_p.write_text("\n".join(elems), encoding="utf-8")
-        svg_paths.append(svg_p)
-        subprocess.run(
-            ["rsvg-convert", "-w", str(size), "-h", str(size), "-o", str(path_png), str(svg_p)],
-            check=True,
-        )
+    cleanup: list[Path] = []
 
     try:
-        # Frame 0: resting still frame (2.0s pause, matches Omarchy About cadence)
-        p0 = tmp_dir / "frame_000.png"
-        render_frame(p0, None)
-        frame_paths.append(p0)
+        bg_1120 = tmp_dir / "bg.png"
+        bg_blur = tmp_dir / "bg_blur.png"
+        frosted = tmp_dir / "frosted.png"
+        ov_svg = tmp_dir / "overlay.svg"
+        ov_png = tmp_dir / "overlay.png"
+        base_png = tmp_dir / "base.png"
+        cleanup.extend([bg_1120, bg_blur, frosted, ov_svg, ov_png, base_png])
 
-        # Diagonal sweep: exact Omarchy SHEEN_HALF=2, stepping 2 cols per frame at 25ms
-        max_diag = cols + rows * 2 + 2
-        idx = 1
-        for center in range(-2, max_diag + 1, 2):
-            fp = tmp_dir / f"frame_{idx:03d}.png"
-            render_frame(fp, center)
-            frame_paths.append(fp)
-            idx += 1
-
-        cmd = [
-            "magick",
-            "-loop", "0",
-            "-dispose", "None",
-            "-delay", "200", str(frame_paths[0]),
-            "-delay", "3",
-        ]
-        cmd.extend(str(p) for p in frame_paths[1:])
-        cmd.extend(["+dither", "-colors", "8", "-layers", "Optimize", str(out_gif)])
-        subprocess.run(cmd, check=True)
-    finally:
-        for p in frame_paths + svg_paths:
-            p.unlink(missing_ok=True)
-        try:
-            tmp_dir.rmdir()
-        except OSError:
-            pass
-
-
-def write_theme_preview(bg_src: Path, out_png: Path) -> None:
-    tmp_dir = ROOT / "assets"
-    bg_1280 = tmp_dir / ".tmp-bg1280.png"
-    bg_blur = tmp_dir / ".tmp-bgblur.png"
-    frosted = tmp_dir / ".tmp-frosted.png"
-    ov_svg = tmp_dir / ".tmp-overlay.svg"
-    ov_png = tmp_dir / ".tmp-overlay.png"
-
-    try:
         subprocess.run(
             [
                 "magick", str(bg_src),
-                "-resize", "1280x720^", "-gravity", "center", "-extent", "1280x720",
-                str(bg_1280),
+                "-resize", f"{w_img}x{h_img}^", "-gravity", "center", "-extent", f"{w_img}x{h_img}",
+                str(bg_1120),
             ],
             check=True,
         )
         subprocess.run(
-            ["magick", str(bg_1280), "-blur", "0x10", "-modulate", "82,115,100", str(bg_blur)],
+            ["magick", str(bg_1120), "-blur", "0x9", "-modulate", "82,115,100", str(bg_blur)],
             check=True,
         )
+        # Left active window: (36, 48, 690x548); Right inactive window: (744, 48, 340x548)
         subprocess.run(
             [
-                "magick", str(bg_1280),
-                "(", str(bg_blur), "-crop", "780x620+40+56", "+repage", ")", "-geometry", "+40+56", "-composite",
-                "(", str(bg_blur), "-crop", "398x620+842+56", "+repage", ")", "-geometry", "+842+56", "-composite",
+                "magick", str(bg_1120),
+                "(", str(bg_blur), "-crop", "690x548+36+48", "+repage", ")", "-geometry", "+36+48", "-composite",
+                "(", str(bg_blur), "-crop", "340x548+744+48", "+repage", ")", "-geometry", "+744+48", "-composite",
                 str(frosted),
             ],
             check=True,
         )
 
-        # Explicit x coordinates for every column so librsvg never collapses spacing.
+        # Static desktop overlay (explicit x coords per column for crisp alignment)
         ov_svg.write_text(
-            """<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+            """<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="630" viewBox="0 0 1120 630">
   <defs>
     <linearGradient id="activeBorder" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#bd93f9" stop-opacity="0.94"/>
-      <stop offset="100%" stop-color="#50fa7b" stop-opacity="0.94"/>
+      <stop offset="0%" stop-color="#bd93f9" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#50fa7b" stop-opacity="0.95"/>
     </linearGradient>
     <style>
       .mono { font-family: 'JetBrainsMono Nerd Font', 'JetBrains Mono', monospace; }
     </style>
   </defs>
 
-  <!-- Completely transparent Top Bar (0.0 alpha, height 30) -->
-  <rect x="12" y="5" width="22" height="20" rx="2" fill="#bd93f9"/>
-  <text x="23" y="20" class="mono" font-size="13" font-weight="700" fill="#21222c" text-anchor="middle">1</text>
-  <text x="50" y="20" class="mono" font-size="13" fill="#f8f8f2" text-anchor="middle">2</text>
-  <text x="74" y="20" class="mono" font-size="13" fill="#f8f8f2" text-anchor="middle">3</text>
-  <text x="98" y="20" class="mono" font-size="13" fill="#7884b4" text-anchor="middle">4</text>
-  <text x="122" y="20" class="mono" font-size="13" fill="#7884b4" text-anchor="middle">5</text>
+  <!-- Completely transparent Top Bar (0.0 alpha) -->
+  <rect x="12" y="5" width="20" height="18" rx="2" fill="#bd93f9"/>
+  <text x="22" y="18.5" class="mono" font-size="12" font-weight="700" fill="#21222c" text-anchor="middle">1</text>
+  <text x="46" y="18.5" class="mono" font-size="12" fill="#f8f8f2" text-anchor="middle">2</text>
+  <text x="68" y="18.5" class="mono" font-size="12" fill="#f8f8f2" text-anchor="middle">3</text>
+  <text x="90" y="18.5" class="mono" font-size="12" fill="#7884b4" text-anchor="middle">4</text>
+  <text x="112" y="18.5" class="mono" font-size="12" fill="#7884b4" text-anchor="middle">5</text>
 
-  <!-- Bar center clock -->
-  <text x="640" y="20" class="mono" font-size="13" fill="#f8f8f2" text-anchor="middle">Thursday 04:15</text>
+  <text x="560" y="18.5" class="mono" font-size="12" fill="#f8f8f2" text-anchor="middle">Thursday 04:15</text>
 
-  <!-- Bar right indicators (explicit x per item, zero spacing collapse) -->
-  <circle cx="1012" cy="15" r="4" fill="#50fa7b"/>
-  <text x="1024" y="20" class="mono" font-size="12.5" fill="#f8f8f2">K-OS</text>
-  <text x="1074" y="20" class="mono" font-size="12.5" fill="#bd93f9">NET</text>
-  <text x="1116" y="20" class="mono" font-size="12.5" fill="#f8f8f2">VOL 72%</text>
-  <text x="1192" y="20" class="mono" font-size="12.5" fill="#50fa7b">BAT 100%</text>
+  <circle cx="888" cy="14" r="3.5" fill="#50fa7b"/>
+  <text x="899" y="18.5" class="mono" font-size="11.5" fill="#f8f8f2">K-OS</text>
+  <text x="944" y="18.5" class="mono" font-size="11.5" fill="#bd93f9">NET</text>
+  <text x="982" y="18.5" class="mono" font-size="11.5" fill="#f8f8f2">VOL 72%</text>
+  <text x="1048" y="18.5" class="mono" font-size="11.5" fill="#50fa7b">BAT 100%</text>
 
-  <!-- Active Left Window (Terminal, 0.95 opacity, 45deg purple->green border) -->
-  <rect x="40" y="56" width="780" height="620" fill="#282a36" fill-opacity="0.95" stroke="url(#activeBorder)" stroke-width="2.5"/>
+  <!-- Active Left Window (Terminal: About + Fastfetch + Palette, 0.95 opacity) -->
+  <rect x="36" y="48" width="690" height="548" fill="#282a36" fill-opacity="0.95" stroke="url(#activeBorder)" stroke-width="2.2"/>
 
-  <!-- Prompt 1 -->
-  <text x="72"  y="106" class="mono" font-size="16" font-weight="700" fill="#bd93f9">~/Projects/dotfiles/k-os</text>
-  <text x="314" y="106" class="mono" font-size="16" font-weight="700" fill="#50fa7b">❯</text>
-  <text x="334" y="106" class="mono" font-size="16" fill="#f8f8f2">k-os-brand status</text>
+  <!-- Prompt header -->
+  <text x="66"  y="88" class="mono" font-size="14" font-weight="700" fill="#bd93f9">~/Projects/dotfiles/k-os</text>
+  <text x="276" y="88" class="mono" font-size="14" font-weight="700" fill="#50fa7b">❯</text>
+  <text x="294" y="88" class="mono" font-size="14" fill="#f8f8f2">omarchy launch about</text>
 
-  <text x="72" y="144" class="mono" font-size="15" fill="#7884b4">K-OS Branding Status</text>
-  <line x1="72" y1="158" x2="788" y2="158" stroke="#44475a" stroke-width="1"/>
+  <!-- Right-side Fastfetch / About cards beside the animated K-OS emblem (x=364..698) -->
+  <text x="364" y="128" class="mono" font-size="12.5" fill="#7884b4">┌─────────────── Software ───────────────┐</text>
+  <text x="364" y="152" class="mono" font-size="13" fill="#bd93f9">OS</text>
+  <text x="458" y="152" class="mono" font-size="13" fill="#f8f8f2">K-OS (Arch / Omarchy)</text>
 
-  <!-- Status table with exact fixed columns -->
-  <text x="72" y="192" class="mono" font-size="15" fill="#50fa7b">[OK]</text>
-  <text x="122" y="192" class="mono" font-size="15" fill="#f8f8f2">OS release</text>
-  <text x="320" y="192" class="mono" font-size="15" fill="#bd93f9">PRETTY_NAME="K-OS"</text>
+  <text x="364" y="176" class="mono" font-size="13" fill="#bd93f9">Boot</text>
+  <text x="458" y="176" class="mono" font-size="13" fill="#f8f8f2">K-OS Bootloader (Limine)</text>
 
-  <text x="72" y="220" class="mono" font-size="15" fill="#50fa7b">[OK]</text>
-  <text x="122" y="220" class="mono" font-size="15" fill="#f8f8f2">Limine bootloader</text>
-  <text x="320" y="220" class="mono" font-size="15" fill="#bd93f9">K-OS Bootloader</text>
+  <text x="364" y="200" class="mono" font-size="13" fill="#bd93f9">Splash</text>
+  <text x="458" y="200" class="mono" font-size="13" fill="#8be9fd">k-os-splash + Plymouth</text>
 
-  <text x="72" y="248" class="mono" font-size="15" fill="#50fa7b">[OK]</text>
-  <text x="122" y="248" class="mono" font-size="15" fill="#f8f8f2">Initcpio splash</text>
-  <text x="320" y="248" class="mono" font-size="15" fill="#8be9fd">/etc/initcpio/install/k-os-splash</text>
+  <text x="364" y="224" class="mono" font-size="13" fill="#bd93f9">WM</text>
+  <text x="458" y="224" class="mono" font-size="13" fill="#f8f8f2">Hyprland (Wayland)</text>
 
-  <text x="72" y="276" class="mono" font-size="15" fill="#50fa7b">[OK]</text>
-  <text x="122" y="276" class="mono" font-size="15" fill="#f8f8f2">Plymouth theme</text>
-  <text x="320" y="276" class="mono" font-size="15" fill="#bd93f9">Theme=k-os</text>
+  <text x="364" y="248" class="mono" font-size="13" fill="#bd93f9">Theme</text>
+  <text x="458" y="248" class="mono" font-size="13" fill="#50fa7b">K-OS Dracula</text>
+  <text x="364" y="272" class="mono" font-size="12.5" fill="#7884b4">└────────────────────────────────────────┘</text>
 
-  <text x="72" y="304" class="mono" font-size="15" fill="#50fa7b">[OK]</text>
-  <text x="122" y="304" class="mono" font-size="15" fill="#f8f8f2">Theme active</text>
-  <text x="320" y="304" class="mono" font-size="15" fill="#50fa7b">K-OS Dracula</text>
+  <text x="364" y="302" class="mono" font-size="12.5" fill="#7884b4">┌─────────────── Surfaces ───────────────┐</text>
+  <text x="364" y="326" class="mono" font-size="13" fill="#50fa7b">[OK]</text>
+  <text x="408" y="326" class="mono" font-size="13" fill="#f8f8f2">Initramfs LUKS + Greeter + Cover</text>
+  <text x="364" y="350" class="mono" font-size="13" fill="#50fa7b">[OK]</text>
+  <text x="408" y="350" class="mono" font-size="13" fill="#f8f8f2">Screensaver + About + Icon Font</text>
+  <text x="364" y="374" class="mono" font-size="12.5" fill="#7884b4">└────────────────────────────────────────┘</text>
 
-  <!-- Prompt 2 -->
-  <text x="72"  y="350" class="mono" font-size="16" font-weight="700" fill="#bd93f9">~/Projects/dotfiles/k-os</text>
-  <text x="314" y="350" class="mono" font-size="16" font-weight="700" fill="#50fa7b">❯</text>
-  <text x="334" y="350" class="mono" font-size="16" fill="#f8f8f2">git status -s</text>
+  <!-- Selection highlight bar -->
+  <rect x="66" y="404" width="630" height="26" rx="2" fill="#44475a"/>
+  <text x="78" y="421.5" class="mono" font-size="13" fill="#f8f8f2">selected text on Dracula selection (#44475a)</text>
 
-  <text x="80"  y="382" class="mono" font-size="15" fill="#ff5555">M</text>
-  <text x="104" y="382" class="mono" font-size="15" fill="#f8f8f2">theme/k-os-dracula/colors.toml</text>
+  <!-- Dracula ANSI Palette Swatches (6 cols x 2 rows) -->
+  <rect x="66"  y="450" width="94" height="30" rx="2" fill="#ff5555"/>
+  <rect x="173" y="450" width="94" height="30" rx="2" fill="#f1fa8c"/>
+  <rect x="280" y="450" width="94" height="30" rx="2" fill="#50fa7b"/>
+  <rect x="387" y="450" width="94" height="30" rx="2" fill="#8be9fd"/>
+  <rect x="494" y="450" width="94" height="30" rx="2" fill="#bd93f9"/>
+  <rect x="601" y="450" width="95" height="30" rx="2" fill="#ff79c6"/>
 
-  <text x="80"  y="408" class="mono" font-size="15" fill="#50fa7b">A</text>
-  <text x="104" y="408" class="mono" font-size="15" fill="#f8f8f2">theme/k-os-dracula/shell.toml</text>
+  <rect x="66"  y="488" width="94" height="30" rx="2" fill="#ff6e6e"/>
+  <rect x="173" y="488" width="94" height="30" rx="2" fill="#ffffa5"/>
+  <rect x="280" y="488" width="94" height="30" rx="2" fill="#69ff94"/>
+  <rect x="387" y="488" width="94" height="30" rx="2" fill="#a4ffff"/>
+  <rect x="494" y="488" width="94" height="30" rx="2" fill="#d6acff"/>
+  <rect x="601" y="488" width="95" height="30" rx="2" fill="#ff92df"/>
 
-  <text x="80"  y="434" class="mono" font-size="15" fill="#f1fa8c">!</text>
-  <text x="104" y="434" class="mono" font-size="15" fill="#7884b4">2 files staged on</text>
-  <text x="268" y="434" class="mono" font-size="15" fill="#ff79c6">main</text>
-
-  <!-- Selection bar -->
-  <rect x="72" y="456" width="716" height="30" rx="2" fill="#44475a"/>
-  <text x="84" y="476" class="mono" font-size="15" fill="#f8f8f2">selected text on Dracula selection (#44475a)</text>
-
-  <!-- ANSI Palette Swatches (6 cols x 2 rows) -->
-  <rect x="72"  y="512" width="106" height="34" rx="2" fill="#ff5555"/>
-  <rect x="194" y="512" width="106" height="34" rx="2" fill="#f1fa8c"/>
-  <rect x="316" y="512" width="106" height="34" rx="2" fill="#50fa7b"/>
-  <rect x="438" y="512" width="106" height="34" rx="2" fill="#8be9fd"/>
-  <rect x="560" y="512" width="106" height="34" rx="2" fill="#bd93f9"/>
-  <rect x="682" y="512" width="106" height="34" rx="2" fill="#ff79c6"/>
-
-  <rect x="72"  y="554" width="106" height="34" rx="2" fill="#ff6e6e"/>
-  <rect x="194" y="554" width="106" height="34" rx="2" fill="#ffffa5"/>
-  <rect x="316" y="554" width="106" height="34" rx="2" fill="#69ff94"/>
-  <rect x="438" y="554" width="106" height="34" rx="2" fill="#a4ffff"/>
-  <rect x="560" y="554" width="106" height="34" rx="2" fill="#d6acff"/>
-  <rect x="682" y="554" width="106" height="34" rx="2" fill="#ff92df"/>
-
-  <!-- Bottom token legend -->
-  <text x="72"  y="634" class="mono" font-size="14" fill="#bd93f9">accent</text>
-  <rect x="136" y="617" width="84" height="24" rx="2" fill="#bd93f9"/>
-  <text x="246" y="634" class="mono" font-size="14" fill="#50fa7b">green</text>
-  <rect x="302" y="617" width="84" height="24" rx="2" fill="#50fa7b"/>
-  <text x="412" y="634" class="mono" font-size="14" fill="#7884b4">surface</text>
-  <rect x="484" y="617" width="84" height="24" rx="2" fill="#343746" stroke="#44475a" stroke-width="1"/>
+  <!-- Token legend -->
+  <text x="66"  y="560" class="mono" font-size="13" fill="#bd93f9">accent</text>
+  <rect x="124" y="544" width="76" height="22" rx="2" fill="#bd93f9"/>
+  <text x="224" y="560" class="mono" font-size="13" fill="#50fa7b">green</text>
+  <rect x="274" y="544" width="76" height="22" rx="2" fill="#50fa7b"/>
+  <text x="374" y="560" class="mono" font-size="13" fill="#7884b4">surface</text>
+  <rect x="440" y="544" width="76" height="22" rx="2" fill="#343746" stroke="#44475a" stroke-width="1"/>
 
   <!-- Inactive Right Window (0.93 opacity, subtle #44475a border) -->
-  <rect x="842" y="56" width="398" height="620" fill="#282a36" fill-opacity="0.93" stroke="#44475a" stroke-width="2"/>
+  <rect x="744" y="48" width="340" height="548" fill="#282a36" fill-opacity="0.93" stroke="#44475a" stroke-width="1.8"/>
 
-  <text x="872" y="106" class="mono" font-size="14" fill="#7884b4">unfocused window (0.93 opacity)</text>
-  <text x="872" y="136" class="mono" font-size="15" fill="#7884b4">muted / comment text</text>
-  <text x="872" y="166" class="mono" font-size="15" fill="#f8f8f2">foreground text (#f8f8f2)</text>
-  <text x="872" y="196" class="mono" font-size="15" fill="#e6e6de">light foreground (#e6e6de)</text>
+  <text x="770" y="88"  class="mono" font-size="12.5" fill="#7884b4">unfocused window (0.93 opacity)</text>
+  <text x="770" y="114" class="mono" font-size="13.5" fill="#7884b4">muted / comment text</text>
+  <text x="770" y="140" class="mono" font-size="13.5" fill="#f8f8f2">foreground text (#f8f8f2)</text>
+  <text x="770" y="166" class="mono" font-size="13.5" fill="#e6e6de">light foreground (#e6e6de)</text>
 
-  <line x1="872" y1="224" x2="1210" y2="224" stroke="#44475a" stroke-width="1"/>
+  <line x1="770" y1="190" x2="1058" y2="190" stroke="#44475a" stroke-width="1"/>
 
-  <text x="872" y="256" class="mono" font-size="14" fill="#bd93f9">theme/k-os-dracula/colors.toml</text>
-  <text x="872" y="288" class="mono" font-size="14" fill="#7884b4">mode</text>
-  <text x="972" y="288" class="mono" font-size="14" fill="#7884b4">=</text>
-  <text x="992" y="288" class="mono" font-size="14" fill="#f1fa8c">"dark"</text>
+  <text x="770" y="220" class="mono" font-size="13" fill="#bd93f9">theme/k-os-dracula/colors.toml</text>
+  <text x="770" y="248" class="mono" font-size="12.5" fill="#7884b4">mode</text>
+  <text x="858" y="248" class="mono" font-size="12.5" fill="#7884b4">=</text>
+  <text x="876" y="248" class="mono" font-size="12.5" fill="#f1fa8c">"dark"</text>
 
-  <text x="872" y="314" class="mono" font-size="14" fill="#7884b4">accent</text>
-  <text x="972" y="314" class="mono" font-size="14" fill="#7884b4">=</text>
-  <text x="992" y="314" class="mono" font-size="14" fill="#bd93f9">"#bd93f9"</text>
+  <text x="770" y="272" class="mono" font-size="12.5" fill="#7884b4">accent</text>
+  <text x="858" y="272" class="mono" font-size="12.5" fill="#7884b4">=</text>
+  <text x="876" y="272" class="mono" font-size="12.5" fill="#bd93f9">"#bd93f9"</text>
 
-  <text x="872" y="340" class="mono" font-size="14" fill="#7884b4">green</text>
-  <text x="972" y="340" class="mono" font-size="14" fill="#7884b4">=</text>
-  <text x="992" y="340" class="mono" font-size="14" fill="#50fa7b">"#50fa7b"</text>
+  <text x="770" y="296" class="mono" font-size="12.5" fill="#7884b4">green</text>
+  <text x="858" y="296" class="mono" font-size="12.5" fill="#7884b4">=</text>
+  <text x="876" y="296" class="mono" font-size="12.5" fill="#50fa7b">"#50fa7b"</text>
 
-  <text x="872" y="366" class="mono" font-size="14" fill="#7884b4">background</text>
-  <text x="972" y="366" class="mono" font-size="14" fill="#7884b4">=</text>
-  <text x="992" y="366" class="mono" font-size="14" fill="#f8f8f2">"#282a36"</text>
+  <text x="770" y="320" class="mono" font-size="12.5" fill="#7884b4">background</text>
+  <text x="858" y="320" class="mono" font-size="12.5" fill="#7884b4">=</text>
+  <text x="876" y="320" class="mono" font-size="12.5" fill="#f8f8f2">"#282a36"</text>
 
-  <text x="872" y="392" class="mono" font-size="14" fill="#7884b4">foreground</text>
-  <text x="972" y="392" class="mono" font-size="14" fill="#7884b4">=</text>
-  <text x="992" y="392" class="mono" font-size="14" fill="#f8f8f2">"#f8f8f2"</text>
+  <text x="770" y="344" class="mono" font-size="12.5" fill="#7884b4">foreground</text>
+  <text x="858" y="344" class="mono" font-size="12.5" fill="#7884b4">=</text>
+  <text x="876" y="344" class="mono" font-size="12.5" fill="#f8f8f2">"#f8f8f2"</text>
 
-  <line x1="872" y1="422" x2="1210" y2="422" stroke="#44475a" stroke-width="1"/>
+  <line x1="770" y1="372" x2="1058" y2="372" stroke="#44475a" stroke-width="1"/>
 
-  <text x="872" y="454" class="mono" font-size="14" fill="#50fa7b">transparency &amp; blur</text>
-  <text x="872" y="486" class="mono" font-size="14" fill="#7884b4">top bar</text>
-  <text x="972" y="486" class="mono" font-size="14" fill="#7884b4">:</text>
-  <text x="992" y="486" class="mono" font-size="14" fill="#f8f8f2">0.00 transparent</text>
+  <text x="770" y="402" class="mono" font-size="13" fill="#50fa7b">transparency &amp; blur</text>
+  <text x="770" y="430" class="mono" font-size="12.5" fill="#7884b4">top bar</text>
+  <text x="858" y="430" class="mono" font-size="12.5" fill="#7884b4">:</text>
+  <text x="876" y="430" class="mono" font-size="12.5" fill="#f8f8f2">0.00 transparent</text>
 
-  <text x="872" y="512" class="mono" font-size="14" fill="#7884b4">windows</text>
-  <text x="972" y="512" class="mono" font-size="14" fill="#7884b4">:</text>
-  <text x="992" y="512" class="mono" font-size="14" fill="#f8f8f2">0.96 / 0.93 opacity</text>
+  <text x="770" y="454" class="mono" font-size="12.5" fill="#7884b4">windows</text>
+  <text x="858" y="454" class="mono" font-size="12.5" fill="#7884b4">:</text>
+  <text x="876" y="454" class="mono" font-size="12.5" fill="#f8f8f2">0.96 / 0.93 opacity</text>
 
-  <text x="872" y="538" class="mono" font-size="14" fill="#7884b4">terminals</text>
-  <text x="972" y="538" class="mono" font-size="14" fill="#7884b4">:</text>
-  <text x="992" y="538" class="mono" font-size="14" fill="#f8f8f2">0.95 / 0.91 opacity</text>
+  <text x="770" y="478" class="mono" font-size="12.5" fill="#7884b4">terminals</text>
+  <text x="858" y="478" class="mono" font-size="12.5" fill="#7884b4">:</text>
+  <text x="876" y="478" class="mono" font-size="12.5" fill="#f8f8f2">0.95 / 0.91 opacity</text>
 
-  <text x="872" y="564" class="mono" font-size="14" fill="#7884b4">browsers</text>
-  <text x="972" y="564" class="mono" font-size="14" fill="#7884b4">:</text>
-  <text x="992" y="564" class="mono" font-size="14" fill="#f8f8f2">1.00 solid opaque</text>
+  <text x="770" y="502" class="mono" font-size="12.5" fill="#7884b4">browsers</text>
+  <text x="858" y="502" class="mono" font-size="12.5" fill="#7884b4">:</text>
+  <text x="876" y="502" class="mono" font-size="12.5" fill="#f8f8f2">1.00 solid opaque</text>
+
+  <text x="770" y="544" class="mono" font-size="12" fill="#7884b4">wallpapers: 4x native 21:9 (3.4K-6.7K)</text>
 </svg>
 """,
             encoding="utf-8",
         )
-        subprocess.run(["rsvg-convert", "-w", "1280", "-h", "720", "-o", str(ov_png), str(ov_svg)], check=True)
-        subprocess.run(["magick", str(frosted), str(ov_png), "-composite", str(out_png)], check=True)
+        subprocess.run(
+            ["rsvg-convert", "-w", str(w_img), "-h", str(h_img), "-o", str(ov_png), str(ov_svg)],
+            check=True,
+        )
+        subprocess.run(["magick", str(frosted), str(ov_png), "-composite", str(base_png)], check=True)
+
+        # Render transparent 270x260 emblem frames (only the block cells!)
+        def render_emblem_patch(path_png: Path, center: int | None) -> None:
+            elems = [
+                f'<svg xmlns="http://www.w3.org/2000/svg" width="{em_w}" height="{em_h}" viewBox="0 0 {em_w} {em_h}" shape-rendering="crispEdges">',
+            ]
+            for x, y, w, h, diag, k in cells:
+                if center is not None and abs(diag - center) <= 2:
+                    color = "#ffffff"
+                else:
+                    color = "#50fa7b" if k else "#bd93f9"
+                elems.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{color}"/>')
+            elems.append("</svg>")
+            sp = path_png.with_suffix(".svg")
+            sp.write_text("\n".join(elems), encoding="utf-8")
+            cleanup.append(sp)
+            subprocess.run(
+                ["rsvg-convert", "-w", str(em_w), "-h", str(em_h), "-o", str(path_png), str(sp)],
+                check=True,
+            )
+
+        # Frame 0: base desktop + resting emblem
+        p0_em = tmp_dir / "em_000.png"
+        frame0 = tmp_dir / "frame_000.png"
+        cleanup.extend([p0_em, frame0])
+        render_emblem_patch(p0_em, None)
+        subprocess.run(
+            ["magick", str(base_png), str(p0_em), "-geometry", f"+{em_x}+{em_y}", "-composite", str(frame0)],
+            check=True,
+        )
+
+        # Sub-frames 1..N: ONLY the 270x260 transparent emblem patch placed at +em_x+em_y!
+        # Since -dispose None keeps frame 0's full aurora desktop untouched and each patch
+        # only draws opaque pixels over the exact same emblem coordinates, there is ZERO
+        # background flicker and tiny GIF file size.
+        patch_args: list[str] = []
+        max_diag = a_cols + a_rows * 2 + 2
+        idx = 1
+        for center in range(-2, max_diag + 1, 2):
+            fp = tmp_dir / f"em_{idx:03d}.png"
+            cleanup.append(fp)
+            render_emblem_patch(fp, center)
+            patch_args.extend(["(", str(fp), "-repage", f"{w_img}x{h_img}+{em_x}+{em_y}", ")"])
+            idx += 1
+
+        cmd = [
+            "magick",
+            "-loop", "0",
+            "-dispose", "None",
+            "-delay", "200", "(", str(frame0), "-repage", f"{w_img}x{h_img}+0+0", ")",
+            "-delay", "3",
+            *patch_args,
+            "-layers", "OptimizeTransparency",
+            str(out_gif),
+        ]
+        subprocess.run(cmd, check=True)
     finally:
-        for p in (bg_1280, bg_blur, frosted, ov_svg, ov_png):
+        for p in cleanup:
             p.unlink(missing_ok=True)
+        try:
+            tmp_dir.rmdir()
+        except OSError:
+            pass
 
 
 # ---------------------------------------------------------------------------
